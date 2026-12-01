@@ -2,9 +2,11 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { ClientToServerMessage, UserPublic } from '../shared/types.js';
 import { getSessionUser } from './auth.js';
 import { initDb } from './db.js';
+import { RoomManager } from './rooms.js';
 import { handleApiRequest } from './routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,6 +25,9 @@ initDb();
 const isProd = process.env.NODE_ENV === 'production';
 const port = Number(isProd ? process.env.PORT || 3055 : process.env.SERVER_DEV_PORT || 3001);
 const distDir = path.join(rootDir, 'dist');
+
+const roomManager = new RoomManager();
+roomManager.startLoop();
 
 const mimeTypes: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -84,8 +89,23 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
-wss.on('connection', (ws) => {
-  ws.send(JSON.stringify({ type: 'server:ready', payload: { version: process.env.VITE_APP_VERSION ?? '0.0.1' } }));
+wss.on('connection', (ws: WebSocket, _req: http.IncomingMessage, user: UserPublic) => {
+  roomManager.handleConnection(ws, user);
+
+  ws.on('message', (raw) => {
+    try {
+      const parsed = JSON.parse(raw.toString('utf-8')) as ClientToServerMessage;
+      if (parsed && typeof parsed.type === 'string') {
+        roomManager.handleMessage(user.id, parsed);
+      }
+    } catch {
+      // Ignora payload malformado
+    }
+  });
+
+  ws.on('close', () => {
+    roomManager.handleDisconnect(user.id, ws);
+  });
 });
 
 server.listen(port, () => {
