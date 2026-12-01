@@ -571,6 +571,116 @@ describe('SIR-246: direção e cone do passe', () => {
   });
 });
 
+describe('SIR-247: primeiro domínio', () => {
+  function incomingBall(vx = 300, z = 0, vz = 0) {
+    const state = createInitialMatchState('sir-247', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    const receiver = state.athletes.find(({ id }) => id === 'blue_ALA_N')!;
+    Object.assign(receiver, { x: 500, y: 220 });
+    Object.assign(state.ball, { x: 473, y: 220, z, vx, vz, lastTouchTeam: 'blue' });
+    const step = (input: Partial<PlayerInput> = {}) => stepMatch(state, { [receiver.id]: input }, FIXED_DT);
+    return { state, receiver, step };
+  }
+
+  it('amortece no contato dentro do tick sem mudar a posição para o pé', () => {
+    const { state, receiver, step } = incomingBall();
+    step();
+    expect(state.ball.ownerId).toBe(receiver.id);
+    expect(state.ball.x).toBeCloseTo(474);
+    expect(state.ball.vx).toBe(0);
+    expect(state.ball.reception).toMatchObject({ kind: 'cushioned', athleteId: receiver.id });
+  });
+
+  it('orienta o primeiro toque para a direção lateral comandada', () => {
+    const { state, receiver, step } = incomingBall();
+    step({ dy: -1 });
+    expect(state.ball.ownerId).toBe(receiver.id);
+    expect(state.ball.vx).toBeCloseTo(0);
+    expect(state.ball.vy).toBeLessThan(-80);
+    expect(state.ball.reception).toMatchObject({ kind: 'oriented' });
+    const y = state.ball.y;
+    step();
+    expect(state.ball.y).toBeLessThan(y);
+  });
+
+  it('deixa o passe forte contra o movimento escapar e rolar para fora do alcance', () => {
+    const { state, receiver, step } = incomingBall(750);
+    step({ dx: -1 });
+    expect(state.ball.ownerId).toBeNull();
+    expect(state.ball.reception).toMatchObject({ kind: 'loose', athleteId: receiver.id });
+    const contactX = state.ball.x;
+    for (let tick = 0; tick < 6; tick++) step();
+    expect(state.ball.ownerId).toBeNull();
+    expect(state.ball.x).toBeGreaterThan(contactX + 20);
+    expect(state.ball.lastTouchTeam).toBe('blue');
+  });
+
+  it('só permite tocar no lançamento quando ele desce à altura alcançável', () => {
+    const { state, receiver, step } = incomingBall(300, 42, -180);
+    step();
+    expect(state.ball.ownerId).toBeNull();
+    expect(state.ball.x).toBeGreaterThan(474);
+    expect(state.ball.z).toBeGreaterThan(28);
+    for (let tick = 0; tick < 10 && state.ball.ownerId === null; tick++) step();
+    expect(state.ball.ownerId).toBe(receiver.id);
+    expect(state.ball.reception?.contactHeight).toBeCloseTo(28);
+  });
+
+  it('permite que o goleiro amorteça dentro da área sem tomar o cursor', () => {
+    const { state, step } = incomingBall();
+    const keeper = state.athletes.find(({ id }) => id === 'blue_GK')!;
+    Object.assign(keeper, { x: 80, y: 350 });
+    Object.assign(state.ball, { x: 79, y: 350, vx: -300, lastTouchTeam: 'white' });
+    step();
+    expect(state.ball.ownerId).toBe(keeper.id);
+    expect(state.ball.reception?.kind).toBe('cushioned');
+    expect(state.athletes.find((athlete) => athlete.team === 'blue' && athlete.isControlled)?.id).toBe('blue_ATA');
+  });
+
+  it('só admite um resultado com dois carrinhos sobre a bola livre', () => {
+    for (const reverse of [false, true]) {
+      const { state, receiver, step } = incomingBall();
+      const defender = state.athletes.find(({ id }) => id === 'white_DEF')!;
+      Object.assign(state.ball, { vx: 0, x: 490, lastTouchTeam: 'white' });
+      Object.assign(defender, { x: 500, y: 220, tackleTimer: 0.2 });
+      receiver.tackleTimer = 0.2;
+      if (reverse) state.athletes.reverse();
+      step();
+      expect(state.ball.ownerId).toBe(defender.id);
+      expect(state.ball.reception?.athleteId).toBe(defender.id);
+      expect(state.ball.lastTouchTeam).toBe('white');
+      expect(receiver.x).toBe(500);
+      expect(defender.x).toBe(500);
+    }
+  });
+
+  it('permite domínio após a bola rebater no paredão', () => {
+    const { state, receiver, step } = incomingBall();
+    Object.assign(receiver, { x: 500, y: 40 });
+    Object.assign(state.ball, { x: 500, y: 12, vx: 0, vy: -300 });
+    step();
+    expect(state.ball.y).toBe(10);
+    expect(state.ball.vy).toBeGreaterThan(0);
+    expect(state.ball.ownerId).toBeNull();
+    for (let tick = 0; tick < 10 && state.ball.ownerId === null; tick++) step();
+    expect(state.ball.ownerId).toBe(receiver.id);
+    expect(state.ball.reception?.kind).toBe('cushioned');
+  });
+
+  it('resolve primeiro o atleta alcançado pela trajetória, inclusive com ordem invertida', () => {
+    for (const reverse of [false, true]) {
+      const { state, receiver, step } = incomingBall(540);
+      const defender = state.athletes.find(({ id }) => id === 'white_DEF')!;
+      Object.assign(defender, { x: 505, y: 220 });
+      if (reverse) state.athletes.reverse();
+      step();
+      expect(state.ball.ownerId).toBe(receiver.id);
+      expect(state.ball.x).toBeCloseTo(474);
+      expect(state.ball.reception?.athleteId).toBe(receiver.id);
+    }
+  });
+});
+
 describe('SIR-242: lances de referência a 60 Hz', () => {
   const cases = ['passe ao pé', 'ala correndo', 'tabela A–B–A', 'giro de 90°', 'disputa', 'lançamento'] as const;
   type Play = typeof cases[number];
@@ -692,8 +802,20 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
         }
       }
 
-      const reversed = play === 'disputa' ? replay(play, mirrored, true) : null;
-      if (reversed) expect(replay(play, mirrored, true)).toEqual(reversed);
+      const reversed = play === 'disputa' || play === 'lançamento' ? replay(play, mirrored, true) : null;
+      if (reversed) expect(reversed).toEqual(result);
+      if (play === 'disputa') {
+        const contact = result.frames.find(({ tick }) => tick === result.firstContactTick);
+        expect(contact?.ball.ownerId).toBe('blue_ALA_N');
+      }
+      if (play === 'lançamento') {
+        const contact = result.frames.find(({ tick }) => tick === result.firstContactTick);
+        expect(contact?.ball.ownerId).toBe('blue_ALA_N');
+        expect(contact?.ball.reception?.contactHeight).toBeGreaterThan(0);
+        expect(contact?.ball.reception?.contactHeight).toBeLessThanOrEqual(28);
+        expect(result.frames[20].ball.z).toBeGreaterThan(28);
+        expect(result.frames[20].ball.ownerId).toBeNull();
+      }
 
       if (process.env.BRASFUT_GAMEPLAY_BASELINE === '1') {
         const { events, firstContactTick, peakZ } = result;

@@ -40,6 +40,13 @@ import {
   PENALTY_AREA_Y_MIN,
   PITCH_HEIGHT,
   PITCH_WIDTH,
+  RECEPTION_LOOSE_RETAIN,
+  RECEPTION_MAX_HEIGHT,
+  RECEPTION_MAX_IMPACT,
+  RECEPTION_MAX_TOUCH_SPEED,
+  RECEPTION_OPPOSED_PENALTY,
+  RECEPTION_RECOVERY_TICKS,
+  RECEPTION_TOUCH_SPEED,
   SET_PIECE_TIMER_SEC,
   SHOT_MAX_SPEED,
   SHOT_MAX_Z,
@@ -442,6 +449,7 @@ function handleBallActions(
 function setBallOwner(ball: BallState, ownerId: string | null): void {
   ball.ownerId = ownerId;
   delete ball.dribble;
+  delete ball.reception;
 }
 
 function touchControlledBall(
@@ -464,6 +472,7 @@ function touchControlledBall(
   }
 
   if (input.dx === 0 && input.dy === 0) {
+    if (ball.reception?.kind === 'oriented' && state.tick === ball.reception.tick + 1) return;
     ball.vx = 0;
     ball.vy = 0;
     dribble.distanceSinceTouch = 0;
@@ -481,6 +490,139 @@ function touchControlledBall(
   ball.vy = direction.ny * speed;
   ball.lastTouchTeam = owner.team;
   dribble.distanceSinceTouch = 0;
+}
+
+interface AthleteMotion {
+  athlete: AthleteState;
+  input: PlayerInput;
+  startX: number;
+  startY: number;
+}
+
+interface BallContact extends AthleteMotion {
+  fraction: number;
+  distanceSquared: number;
+}
+
+function ballContactLimit(ball: BallState, dx: number, dy: number): number {
+  if (ball.x < 0 || ball.x > PITCH_WIDTH) return -1;
+  const endX = dx > 0 ? (PITCH_WIDTH - ball.x) / dx : dx < 0 ? -ball.x / dx : 1;
+  const wall = dy > 0
+    ? (PITCH_HEIGHT - BALL_RADIUS - ball.y) / dy
+    : dy < 0 ? (BALL_RADIUS - ball.y) / dy : 1;
+  return Math.min(1, endX, Math.max(0, wall));
+}
+
+function findContact(
+  ball: BallState,
+  motion: AthleteMotion,
+  dx: number,
+  dy: number,
+  dz: number,
+  limit: number,
+): BallContact | undefined {
+  const x = ball.x - motion.startX;
+  const y = ball.y - motion.startY;
+  const relativeX = dx - (motion.athlete.x - motion.startX);
+  const relativeY = dy - (motion.athlete.y - motion.startY);
+  const lengthSquared = relativeX ** 2 + relativeY ** 2;
+  const gap = x ** 2 + y ** 2 - DRIBBLE_CONTACT_RADIUS ** 2;
+  let start = 0;
+  let end = limit;
+  // Interseca o intervalo ao alcance no plano com a janela de altura.
+  if (lengthSquared > 0) {
+    const projection = x * relativeX + y * relativeY;
+    const discriminant = projection ** 2 - lengthSquared * gap;
+    if (discriminant < 0) return;
+    const root = Math.sqrt(discriminant);
+    start = Math.max(start, (-projection - root) / lengthSquared);
+    end = Math.min(end, (-projection + root) / lengthSquared);
+  } else if (gap > 0) {
+    return;
+  }
+
+  if (dz < 0) start = Math.max(start, (RECEPTION_MAX_HEIGHT - ball.z) / dz);
+  else if (dz > 0) end = Math.min(end, (RECEPTION_MAX_HEIGHT - ball.z) / dz);
+  else if (ball.z > RECEPTION_MAX_HEIGHT) return;
+  if (start > end) return;
+
+  return {
+    ...motion,
+    fraction: start,
+    distanceSquared: (x + relativeX * start) ** 2 + (y + relativeY * start) ** 2,
+  };
+}
+
+function compareContacts(a: BallContact, b: BallContact, lastTouchTeam: TeamSide | null): number {
+  // Arredonda diferenças numéricas desprezíveis para que o desempate seja estável.
+  const rank = (value: number) => Math.round(value * 1e7);
+  return rank(a.fraction) - rank(b.fraction)
+    || rank(a.distanceSquared) - rank(b.distanceSquared)
+    || Number(b.athlete.team === lastTouchTeam) - Number(a.athlete.team === lastTouchTeam)
+    || Number(a.athlete.id > b.athlete.id) - Number(a.athlete.id < b.athlete.id);
+}
+
+function receiveBall(state: MatchEngineState, contact: BallContact): void {
+  const { ball } = state;
+  const { athlete, input } = contact;
+  const direction = normalize(input.dx, input.dy);
+  const incoming = normalize(ball.vx, ball.vy);
+  const oriented = direction.nx !== 0 || direction.ny !== 0;
+  const opposed = Math.max(0, -(direction.nx * incoming.nx + direction.ny * incoming.ny));
+  const impact = Math.hypot(ball.vx - athlete.vx, ball.vy - athlete.vy, ball.vz * 0.5)
+    + opposed * RECEPTION_OPPOSED_PENALTY;
+  const loose = impact > RECEPTION_MAX_IMPACT;
+  const speed = Math.min(RECEPTION_MAX_TOUCH_SPEED, RECEPTION_TOUCH_SPEED + Math.hypot(athlete.vx, athlete.vy) * 0.5);
+  const vx = loose ? ball.vx * RECEPTION_LOOSE_RETAIN : direction.nx * speed;
+  const vy = loose ? ball.vy * RECEPTION_LOOSE_RETAIN : direction.ny * speed;
+  setBallOwner(ball, loose ? null : athlete.id);
+  ball.reception = {
+    athleteId: athlete.id,
+    tick: state.tick,
+    kind: loose ? 'loose' : oriented ? 'oriented' : 'cushioned',
+    contactHeight: ball.z,
+  };
+  ball.vx = vx;
+  ball.vy = vy;
+  ball.vz = 0;
+  ball.lastTouchTeam = athlete.team;
+  if (!loose && athlete.role !== 'GK') setControlledAthlete(state.athletes, athlete.team, athlete.id);
+}
+
+function resolveBallContact(state: MatchEngineState, motions: AthleteMotion[], dt: number): boolean {
+  const { ball } = state;
+  const dx = ball.vx * dt;
+  const dy = ball.vy * dt;
+  const dz = ball.ownerId === null ? ball.vz * dt : 0;
+  const limit = ballContactLimit(ball, dx, dy);
+  const owner = motions.find(({ athlete }) => athlete.id === ball.ownerId)?.athlete;
+  const exposed = owner && ball.dribble !== undefined
+    && Math.hypot(owner.x - ball.x, owner.y - ball.y) > DRIBBLE_CONTACT_RADIUS;
+  const lockedKicker = kickerLockMap.get(state)?.id;
+  const reception = ball.reception;
+  const lockedReceiver = reception?.kind === 'loose' && state.tick - reception.tick < RECEPTION_RECOVERY_TICKS
+    ? reception.athleteId : undefined;
+
+  let winner: BallContact | undefined;
+  for (const motion of motions) {
+    const { athlete } = motion;
+    if (athlete.id === lockedKicker || athlete.id === lockedReceiver) continue;
+    if (owner && (athlete.team === owner.team || (!exposed && athlete.tackleTimer <= 0))) continue;
+    const contact = findContact(ball, motion, dx, dy, dz, limit);
+    if (contact && (!winner || compareContacts(contact, winner, ball.lastTouchTeam) < 0)) winner = contact;
+  }
+
+  if (!winner) return false;
+  ball.x += dx * winner.fraction;
+  ball.y += dy * winner.fraction;
+  ball.z = Math.max(0, ball.z + dz * winner.fraction);
+  if (owner && winner.athlete.tackleTimer > 0) {
+    const { nx, ny } = normalize(owner.x - winner.athlete.x, owner.y - winner.athlete.y);
+    owner.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, owner.x + nx * TACKLE_KNOCKBACK * 0.25));
+    owner.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, owner.y + ny * TACKLE_KNOCKBACK * 0.25));
+  }
+  receiveBall(state, winner);
+  return true;
 }
 
 function setupCorner(state: MatchEngineState, attackingTeam: TeamSide, endX: number, top: boolean): void {
@@ -667,6 +809,7 @@ export function stepMatch(
     }
   }
 
+  const motions: AthleteMotion[] = [];
   let possession: { athlete: AthleteState; input: PlayerInput; distance: number } | undefined;
   for (const athlete of state.athletes) {
     const input = clampInput(inputsByAthleteId[athlete.id]);
@@ -678,6 +821,7 @@ export function stepMatch(
 
     const { x, y } = athlete;
     applyAthleteMovement(athlete, input, hasBall, dt, state.attackSideFlipped);
+    motions.push({ athlete, input, startX: x, startY: y });
 
     if (hasBall) {
       possession = { athlete, input, distance: Math.hypot(athlete.x - x, athlete.y - y) };
@@ -688,41 +832,8 @@ export function stepMatch(
     touchControlledBall(state, possession.athlete, possession.input, possession.distance, inputsByAthleteId);
   }
 
-  // Disputa / tomada de bola e empurrão leve no carrinho
-  const ownerBeforeContact = state.ball.ownerId;
-  const pickupLock = kickerLockMap.get(state);
-  for (const athlete of state.athletes) {
-    if (state.ball.ownerId === athlete.id) continue;
-    if (pickupLock && pickupLock.timer > 0 && pickupLock.id === athlete.id) continue;
-    const distToBall = Math.hypot(athlete.x - state.ball.x, athlete.y - state.ball.y);
-
-    if (distToBall > DRIBBLE_CONTACT_RADIUS || state.ball.z > 28) continue;
-
-    if (state.ball.ownerId !== null) {
-      const currentOwner = state.athletes.find((a) => a.id === state.ball.ownerId);
-      if (!currentOwner || currentOwner.team === athlete.team) continue;
-      const exposed = state.ball.dribble !== undefined
-        && Math.hypot(currentOwner.x - state.ball.x, currentOwner.y - state.ball.y) > DRIBBLE_CONTACT_RADIUS;
-      if (!exposed && athlete.tackleTimer <= 0) continue;
-      if (athlete.tackleTimer > 0) {
-        const { nx, ny } = normalize(currentOwner.x - athlete.x, currentOwner.y - athlete.y);
-        currentOwner.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, currentOwner.x + nx * TACKLE_KNOCKBACK * 0.25));
-        currentOwner.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, currentOwner.y + ny * TACKLE_KNOCKBACK * 0.25));
-      }
-    }
-
-    setBallOwner(state.ball, athlete.id);
-    state.ball.vx = 0;
-    state.ball.vy = 0;
-    state.ball.vz = 0;
-    state.ball.lastTouchTeam = athlete.team;
-    if (athlete.role !== 'GK') {
-      setControlledAthlete(state.athletes, athlete.team, athlete.id);
-    }
-  }
-
-  // A bola rola entre toques. Um novo domínio encerra o deslocamento deste tick.
-  if (state.ball.ownerId === ownerBeforeContact) {
+  // A bola rola entre toques. O primeiro contato encerra o deslocamento deste tick.
+  if (!resolveBallContact(state, motions, dt)) {
     state.ball.x += state.ball.vx * dt;
     state.ball.y += state.ball.vy * dt;
     if (state.ball.ownerId === null) {

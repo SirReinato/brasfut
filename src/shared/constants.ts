@@ -62,6 +62,15 @@ export const PASS_ASSIST_MOVING_SPEED = 600;
 export const PASS_ASSIST_SPEED_PER_UNIT = 2.65;
 export const PASS_ASSIST_MAX_TICKS = 24;
 export const PASS_ASSIST_CONTACT_MARGIN = 9;
+// Primeiro domínio. Altura em unidades de campo, impacto e toques em unidades/s.
+export const RECEPTION_MAX_HEIGHT = 28;
+export const RECEPTION_MAX_IMPACT = 560;
+export const RECEPTION_OPPOSED_PENALTY = 120;
+export const RECEPTION_TOUCH_SPEED = 110;
+export const RECEPTION_MAX_TOUCH_SPEED = 300;
+export const RECEPTION_LOOSE_RETAIN = 0.55;
+export const RECEPTION_RECOVERY_TICKS = 10;
+
 export const LOB_SPEED_XY = 430;
 export const LOB_SPEED_Z = 340;
 export const SHOT_MIN_SPEED = 520;

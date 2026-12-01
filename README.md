@@ -44,6 +44,8 @@ Andando, o atleta mantém a bola perto com toques curtos. Em sprint, adianta a b
 
 Em `J/Z`, a assistência serve ao pé de um colega parado ou à frente de quem corre. A direção pressionada escolhe o lado do passe, inclusive para trás. Se faltar um colega naquela direção, a bola segue livre.
 
+Na recepção da bola, deixe a direção neutra para amortecer ou pressione a direção desejada para orientar o primeiro toque do atleta controlado. Uma bola forte pode escapar, especialmente ao mudar sua trajetória contra o movimento.
+
 ## Deploy em `10.90.1.19:3055`
 
 O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`COOKIE_SECURE=false` no `.env` para HTTP LAN):

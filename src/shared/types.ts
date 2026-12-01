@@ -62,6 +62,13 @@ export interface AthleteState {
   isControlled: boolean;
 }
 
+export interface BallReception {
+  athleteId: string;
+  tick: number;
+  kind: 'cushioned' | 'oriented' | 'loose';
+  contactHeight: number;
+}
+
 export interface BallState {
   x: number;
   y: number;
@@ -71,6 +78,7 @@ export interface BallState {
   vz: number;
   ownerId: string | null;
   dribble?: { distanceSinceTouch: number };
+  reception?: BallReception;
   lastTouchTeam: TeamSide | null;
 }
 

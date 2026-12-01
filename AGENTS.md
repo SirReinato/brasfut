@@ -176,6 +176,16 @@ No roteiro espelhado da SIR-242, o passe ao pé continua chegando ao ala parado 
 
 ---
 
+### Primeiro domínio e disputa
+
+A SIR-247 compara a trajetória da bola e o deslocamento dos atletas ao longo de cada tick. O contato exige proximidade no plano e altura de até 28 unidades. A resolução escolhe apenas um candidato pelo instante do contato e pela distância. No empate exato, prefere o time do último toque e depois o ID do atleta para garantir a mesma decisão em qualquer ordem. Paredão e linha de fundo limitam o trecho analisado. O goleiro preserva a restrição da área e o carrinho conserva o empurrão quando vence o contato.
+
+`BallState.reception` registra atleta, tick, altura e resultado do primeiro toque no motor. Direção neutra amortece e a direção comandada orienta. Velocidade relativa alta e comando contrário à trajetória aumentam o impacto. Acima do limite, a bola sobra livre e pode ser disputada pelos outros atletas imediatamente. O atleta que deixou escapar tem dez ticks de recuperação antes de disputar a bola novamente. O registro é limpo na troca de posse, no chute ou na reposição e pode ser substituído pelo contato seguinte.
+
+No lançamento espelhado da SIR-242, o ala domina na descida no tick 44, a 1,86 unidade de altura. Na disputa simultânea, o ala azul ganha no tick 10 com a ordem normal ou invertida. Os dois lados foram verificados. Roteiro e medições ficam em `00-anything/04 - plano de jogabilidade 2026-12-01/`.
+
+---
+
 ## 2. Stack técnica
 
 | Camada | Tecnologia | Observações |
@@ -409,3 +419,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-244:** Aceleração, frenagem e giro vetorial em oito direções para humano e IA. Comparação do giro de 90° com os mesmos comandos da SIR-242. |
 | 2026-12-01 | Agente IA | **SIR-245:** Condução por contatos espaçados, toques mais longos no sprint, disputa da bola exposta e retomada após parada. Giro de 90°, inversão, paredão e reposição verificados no Vitest. |
 | 2026-12-01 | Agente IA | **SIR-246:** Passe rasteiro ao pé e antecipação limitada para colegas em corrida. Cone direcional, passe livre e interceptação verificados nos lances espelhados da SIR-242. |
+| 2026-12-01 | Agente IA | **SIR-247:** Primeiro domínio amortecido, orientado ou com sobra conforme o contato. Lançamento e disputa simultânea da SIR-242 verificados com as ordens normal e invertida. |
