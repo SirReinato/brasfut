@@ -10,6 +10,7 @@ export type MatchPhase =
   | 'playing'
   | 'corner'
   | 'goal_kick'
+  | 'free_kick'
   | 'goal_celebration'
   | 'halftime'
   | 'paused_dead_ball'
@@ -40,6 +41,8 @@ export interface PlayerInput {
   placedShot?: boolean;
   fakeShot?: boolean;
   superCancel?: boolean;
+  pressure?: boolean;
+  secondPressure?: boolean;
   lob: boolean;
   sprint: boolean;
   tackle: boolean;
@@ -50,7 +53,15 @@ export interface MatchInput extends PlayerInput {
   reset?: true;
 }
 
+export interface AthleteProfile {
+  balance: number;
+  topSpeed: number;
+  shotPower: number;
+  condition: -2 | -1 | 0 | 1 | 2;
+}
+
 export interface AthleteState {
+  profile?: AthleteProfile;
   id: string;
   team: TeamSide;
   role: AthleteRole;
@@ -124,7 +135,18 @@ export interface BallContactEvent {
   z: number;
 }
 
+export interface MatchCard {
+  athleteId: string;
+  team: TeamSide;
+  color: 'yellow' | 'red';
+  tick: number;
+}
+
 export interface MatchEngineState {
+  officiated: boolean;
+  conditionSeed?: number;
+  yellowCards: Record<string, number>;
+  lastCard?: MatchCard;
   matchId: string;
   mode: MatchMode;
   durationMinutes: AllowedDuration;
@@ -153,6 +175,7 @@ export interface MatchEngineState {
 }
 
 export interface MatchSnapshot {
+  lastCard?: MatchCard;
   tick: number;
   phase: MatchPhase;
   half: 1 | 2;
@@ -166,6 +189,7 @@ export interface MatchSnapshot {
     ownerId: string | null;
   };
   athletes: Array<{
+    profile?: AthleteProfile;
     id: string;
     team: TeamSide;
     role: AthleteRole;
@@ -226,6 +250,7 @@ export interface ActiveMatchInfo {
 }
 
 export interface RoomSummary {
+  officiated?: boolean;
   roomCode: string;
   name: string;
   hostDisplayName: string;
@@ -236,6 +261,7 @@ export interface RoomSummary {
 }
 
 export interface RoomState {
+  officiated?: boolean;
   roomCode: string;
   name: string;
   solo: boolean;
@@ -253,7 +279,7 @@ export interface RoomState {
 }
 
 export type ClientToServerMessage =
-  | { type: 'room:create'; payload: { name: string; durationMinutes: AllowedDuration; solo?: boolean; team?: TeamSide } }
+  | { type: 'room:create'; payload: { name: string; durationMinutes: AllowedDuration; solo?: boolean; team?: TeamSide; officiated?: boolean } }
   | { type: 'room:join'; payload: { roomCode: string } }
   | { type: 'room:leave' }
   | { type: 'room:select_team'; payload: { team: TeamSide } }

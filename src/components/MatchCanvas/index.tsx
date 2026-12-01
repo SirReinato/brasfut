@@ -6,7 +6,7 @@ import { SoundEffects } from '../../game/SoundEffects';
 import { useKeyboardControls } from '../../hooks/useKeyboardControls';
 import { useSocket } from '../../hooks/useSocket';
 import { PITCH_HEIGHT, PITCH_WIDTH } from '../../shared/constants';
-import type { BallContactEvent, MatchInput, MatchPhase, TeamSide } from '../../shared/types';
+import type { BallContactEvent, MatchInput, MatchPhase, MatchSnapshot, TeamSide } from '../../shared/types';
 
 const ContainerCanvasStl = styled.div`
   display: flex;
@@ -58,6 +58,16 @@ const CanvasElementStl = styled.canvas`
   background-color: ${({ theme }) => theme.colors.pitchGreen};
   display: block;
 `;
+
+const CondicaoStl = styled.details`
+  width: 100%;
+  max-width: 1040px;
+  font-size: 0.85rem;
+  summary { cursor: pointer; }
+  p { margin: 0.25rem 0; }
+`;
+
+const CONDITION_ARROWS = ['↓', '↘', '→', '↗', '↑'];
 
 const AcoesPartidaStl = styled.div`
   display: flex;
@@ -113,6 +123,8 @@ export function MatchCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chargeRef = useRef(0);
   const soundRef = useRef<SoundEffects | null>(null);
+  type Lineup = Array<Pick<MatchSnapshot['athletes'][number], 'id' | 'team' | 'role' | 'profile'>>;
+  const [lineup, setLineup] = useState<Lineup>([]);
 
   const [hud, setHud] = useState<HudState>({
     scoreBlue: 0,
@@ -159,12 +171,17 @@ export function MatchCanvas({
     window.addEventListener('keydown', unlockSound);
 
     let rafId = 0;
+    let lineupRead = false;
     let lastHudSync = 0;
     let prevPhase: MatchPhase | null = null;
 
     const loop = (now: number) => {
       const snapshot = latestSnapshotsRef.current.get(matchId);
       if (snapshot) {
+        if (!lineupRead) {
+          lineupRead = true;
+          setLineup(snapshot.athletes.map(({ id, team, role, profile }) => ({ id, team, role, profile })));
+        }
         const contacts = contactsByMatchRef.current.get(matchId);
         contactsByMatchRef.current.delete(matchId);
         renderer.pushSnapshot(snapshot, contacts);
@@ -174,7 +191,7 @@ export function MatchCanvas({
           if (snapshot.phase === 'goal_celebration') {
             soundRef.current?.playGoalHorn();
           } else if (
-            snapshot.phase === 'halftime' ||
+            snapshot.phase === 'halftime' || snapshot.phase === 'free_kick' ||
             snapshot.phase === 'finished' ||
             (prevPhase === 'kickoff' && snapshot.phase === 'playing')
           ) {
@@ -242,6 +259,21 @@ export function MatchCanvas({
         </TimePlacarStl>
       </HudPlacarStl>
 
+      {lineup.some(athlete => athlete.profile) && (
+        <CondicaoStl open={hud.phase === 'kickoff' || undefined}>
+          <summary>Condição dos atletas</summary>
+          {(['blue', 'white'] as const).map(team => (
+            <p key={team}>
+              <strong>{team === 'blue' ? blueLabel : whiteLabel}</strong>{' '}
+              {lineup.filter(athlete => athlete.team === team).map(({ id, role, profile }) => (
+                <span key={id} title={`Condição ${profile?.condition ?? 0}`}>
+                  {role} {CONDITION_ARROWS[(profile?.condition ?? 0) + 2]}{' '}
+                </span>
+              ))}
+            </p>
+          ))}
+        </CondicaoStl>
+      )}
       <CanvasElementStl ref={canvasRef} width={PITCH_WIDTH} height={PITCH_HEIGHT} data-testid="match-canvas" />
 
       {!isSpectator && (

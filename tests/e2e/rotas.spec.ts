@@ -259,11 +259,16 @@ test('mantém a partida Solo utilizável em tela estreita quando o atlas falha',
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByTestId('ws-status')).toContainText('WS: Online');
   await page.getByRole('button', { name: 'Jogar Solo' }).click();
+  await page.getByLabel('Regulamento').selectOption('officiated');
   await page.getByRole('button', { name: 'Iniciar Partida Solo' }).click();
   await assetFailure;
 
   const canvas = page.getByTestId('match-canvas');
   await expect(canvas).toBeVisible();
+  const conditionSummary = page.locator('summary').filter({ hasText: 'Condição dos atletas' });
+  await expect(conditionSummary).toBeVisible();
+  await conditionSummary.evaluate((summary) => { (summary.parentElement as HTMLDetailsElement).open = true; });
+  await expect(page.locator('details').getByText(/ATA [↓↘→↗↑]/)).toHaveCount(2);
   const bounds = await canvas.boundingBox();
   expect(bounds).not.toBeNull();
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);

@@ -18,6 +18,7 @@ import {
   DRIBBLE_WALK_STRIDE,
   FIRST_TOUCH_INPUT_TICKS,
   FIXED_DT,
+  FREE_KICK_TIMER_SEC,
   GOAL_CELEBRATION_SEC,
   GOAL_HEIGHT_Z,
   GOAL_KICK_TIMER_SEC,
@@ -64,6 +65,7 @@ import {
 import type {
   AllowedDuration,
   AthleteRole,
+  AthleteProfile,
   AthleteState,
   BallContactKind,
   BallState,
@@ -108,6 +110,8 @@ export function clampInput(raw: Partial<PlayerInput> | undefined): PlayerInput {
     ...(raw?.placedShot === true && { placedShot: true }),
     ...(raw?.fakeShot === true && { fakeShot: true }),
     ...(raw?.superCancel === true && { superCancel: true }),
+    ...(raw?.pressure === true && { pressure: true }),
+    ...(raw?.secondPressure === true && { secondPressure: true }),
     lob: Boolean(raw?.lob),
     sprint: Boolean(raw?.sprint),
     tackle: Boolean(raw?.tackle),
@@ -119,13 +123,34 @@ export function getAttackDirection(team: TeamSide, attackSideFlipped: boolean): 
   return attackSideFlipped ? ((normal * -1) as 1 | -1) : normal;
 }
 
-function createTeamAthletes(team: TeamSide, attackSideFlipped: boolean): AthleteState[] {
+const BASE_PROFILES: Record<AthleteRole, Omit<AthleteProfile, 'condition'>> = {
+  GK: { balance: 81, topSpeed: 67, shotPower: 72 },
+  DEF: { balance: 94, topSpeed: 72, shotPower: 74 },
+  ALA_N: { balance: 71, topSpeed: 94, shotPower: 76 },
+  ALA_S: { balance: 76, topSpeed: 85, shotPower: 79 },
+  ATA: { balance: 91, topSpeed: 87, shotPower: 95 },
+};
+
+function effectiveAttribute(profile: AthleteProfile | undefined, stat: keyof Omit<AthleteProfile, 'condition'>): number {
+  return profile ? profile[stat] + profile.condition * 3 : 75;
+}
+
+function attributeMultiplier(value: number): number {
+  return 1 + (value - 75) * 0.008 + (value >= 90 ? 0.12 : 0);
+}
+
+function createTeamAthletes(team: TeamSide, attackSideFlipped: boolean, seed?: number): AthleteState[] {
   const dir = getAttackDirection(team, attackSideFlipped);
-  return ROLES.map((role) => {
+  return ROLES.map((role, index) => {
+    const slot = index + (team === 'blue' ? 1 : 6);
+    let roll = Math.imul((seed ?? 0) ^ slot, 0x45d9f3b);
+    roll = Math.imul(roll ^ (roll >>> 16), 0x45d9f3b);
+    const condition = (((roll ^ (roll >>> 16)) >>> 0) % 5 - 2) as AthleteProfile['condition'];
     const base = BASE_POSITIONS[role];
     const x = dir === 1 ? base.x : PITCH_WIDTH - base.x;
     return {
       id: `${team}_${role}`,
+      ...(seed !== undefined && { profile: { ...BASE_PROFILES[role], condition } }),
       team,
       role,
       x,
@@ -143,9 +168,13 @@ function createTeamAthletes(team: TeamSide, attackSideFlipped: boolean): Athlete
 }
 
 export function resetPositionsForKickoff(state: MatchEngineState): void {
-  const blue = createTeamAthletes('blue', state.attackSideFlipped);
-  const white = createTeamAthletes('white', state.attackSideFlipped);
-  state.athletes = [...blue, ...white];
+  const blue = createTeamAthletes('blue', state.attackSideFlipped, state.conditionSeed);
+  const white = createTeamAthletes('white', state.attackSideFlipped, state.conditionSeed);
+  state.athletes = [...blue, ...white].filter(athlete => (state.yellowCards[athlete.id] ?? 0) < 2);
+  for (const team of ['blue', 'white'] as const) {
+    const squad = state.athletes.filter(athlete => athlete.team === team);
+    if (squad[0] && !squad.some(athlete => athlete.isControlled)) squad[0].isControlled = true;
+  }
   state.ball = {
     x: PITCH_WIDTH / 2,
     y: PITCH_HEIGHT / 2,
@@ -162,6 +191,7 @@ export function createInitialMatchState(
   matchId: string,
   mode: MatchMode,
   durationMinutes: AllowedDuration,
+  options: { officiated?: boolean; conditionSeed?: number } = {},
 ): MatchEngineState {
   const state: MatchEngineState = {
     matchId,
@@ -169,6 +199,9 @@ export function createInitialMatchState(
     durationMinutes,
     tick: 0,
     phase: 'kickoff',
+    officiated: options.officiated === true,
+    conditionSeed: options.conditionSeed,
+    yellowCards: {},
     contactSequence: 0,
     contacts: [],
     phaseBeforePause: null,
@@ -336,6 +369,9 @@ function approachAthleteVelocity(
   if (targetSpeed > 0) {
     athlete.vx = nx * speed;
     athlete.vy = ny * speed;
+  } else if (speed === 0) {
+    athlete.vx = 0;
+    athlete.vy = 0;
   } else if (currentSpeed > 0) {
     athlete.vx *= speed / currentSpeed;
     athlete.vy *= speed / currentSpeed;
@@ -375,6 +411,7 @@ function applyAthleteMovement(
 
       const targetSpeed = (nx !== 0 || ny !== 0)
         ? ATHLETE_BASE_SPEED
+          * attributeMultiplier(effectiveAttribute(athlete.profile, 'topSpeed'))
           * (canSprint ? ATHLETE_SPRINT_MULTIPLIER : 1)
           * (hasBall ? ATHLETE_DRIBBLE_PENALTY : 1)
         : 0;
@@ -495,7 +532,7 @@ function handleBallActions(
       : aim;
     const power = input.shootCharge;
     const baseSpeed = SHOT_MIN_SPEED + (SHOT_MAX_SPEED - SHOT_MIN_SPEED) * power;
-    const speed = baseSpeed * (placed ? 0.83 : longRange ? 1.27 : 1);
+    const speed = baseSpeed * attributeMultiplier(effectiveAttribute(owner.profile, 'shotPower')) * (placed ? 0.83 : longRange ? 1.27 : 1);
     setBallOwner(state.ball, null);
     state.ball.vx = nx * speed;
     state.ball.vy = ny * speed;
@@ -584,6 +621,23 @@ function handleOffBallInput(state: MatchEngineState, athlete: AthleteState, inpu
   }
 }
 
+function playersApplyingPressure(state: MatchEngineState, inputs: AthleteInputs): Set<string> {
+  const defenders = new Set<string>();
+  const owner = state.athletes.find(({ id }) => id === state.ball.ownerId);
+  if (!owner) return defenders;
+  const controlled = state.athletes.find(athlete => athlete.team !== owner.team && athlete.isControlled);
+  if (!controlled) return defenders;
+  const input = clampInput(inputs[controlled.id]);
+  if (input.pressure) defenders.add(controlled.id);
+  if (input.secondPressure) {
+    const second = state.athletes.filter(a => a.team === controlled.team && a.id !== controlled.id && a.role !== 'GK')
+      .sort((a, b) => Math.hypot(a.x - owner.x, a.y - owner.y) - Math.hypot(b.x - owner.x, b.y - owner.y)
+        || a.id.localeCompare(b.id))[0];
+    if (second) defenders.add(second.id);
+  }
+  return defenders;
+}
+
 function receivingMovement(state: MatchEngineState, athlete: AthleteState, input: PlayerInput): PlayerInput {
   const flight = state.ball.passFlight;
   if (!flight || flight.manualOverride || flight.receiverId !== athlete.id
@@ -652,13 +706,14 @@ function findContact(
   dy: number,
   dz: number,
   limit: number,
+  radius = DRIBBLE_CONTACT_RADIUS,
 ): BallContact | undefined {
   const x = ball.x - motion.startX;
   const y = ball.y - motion.startY;
   const relativeX = dx - (motion.athlete.x - motion.startX);
   const relativeY = dy - (motion.athlete.y - motion.startY);
   const lengthSquared = relativeX ** 2 + relativeY ** 2;
-  const gap = x ** 2 + y ** 2 - DRIBBLE_CONTACT_RADIUS ** 2;
+  const gap = x ** 2 + y ** 2 - radius ** 2;
   let start = 0;
   let end = limit;
   // Interseca o intervalo ao alcance no plano com a janela de altura.
@@ -721,6 +776,64 @@ function receiveBall(state: MatchEngineState, contact: BallContact, preserveCurs
   if (!loose && !preserveCursor && athlete.role !== 'GK') setControlledAthlete(state.athletes, athlete.team, athlete.id);
 }
 
+function enforceSlideFoul(state: MatchEngineState, motions: AthleteMotion[], dt: number): boolean {
+  if (!state.officiated) return false;
+  const victim = motions.find(({ athlete }) => athlete.id === state.ball.ownerId);
+  if (!victim) return false;
+
+  const body = { ...state.ball, x: victim.startX, y: victim.startY, z: 0 };
+  const victimDx = victim.athlete.x - victim.startX;
+  const victimDy = victim.athlete.y - victim.startY;
+  let foul: BallContact | undefined;
+  for (const motion of motions) {
+    const { athlete } = motion;
+    if (athlete.team === victim.athlete.team || athlete.tackleTimer <= 0) continue;
+    const towardVictim = (body.x - motion.startX) * athlete.vx + (body.y - motion.startY) * athlete.vy;
+    if (towardVictim <= 0) continue;
+    const hit = findContact(body, motion, victimDx, victimDy, 0, 1, 2 * ATHLETE_RADIUS);
+    if (!hit) continue;
+    const relativeX = motion.startX - victim.startX
+      + (athlete.x - motion.startX - victimDx) * hit.fraction;
+    const relativeY = motion.startY - victim.startY
+      + (athlete.y - motion.startY - victimDy) * hit.fraction;
+    const facing = relativeX * victim.athlete.dirX + relativeY * victim.athlete.dirY;
+    const ball = state.ball;
+    const ballHit = findContact(ball, motion, ball.vx * dt, ball.vy * dt, 0, 1);
+    const frontal = facing > 0.45 * Math.hypot(relativeX, relativeY);
+    if (frontal && ballHit && ballHit.fraction <= hit.fraction) continue;
+    if (!foul || compareContacts(hit, foul, null) < 0) foul = hit;
+  }
+  if (!foul) return false;
+
+  const offender = foul.athlete;
+  const count = (state.yellowCards[offender.id] ?? 0) + 1;
+  state.yellowCards[offender.id] = count;
+  state.lastCard = { athleteId: offender.id, team: offender.team, color: count === 1 ? 'yellow' : 'red', tick: state.tick };
+  if (count > 1) {
+    state.athletes = state.athletes.filter(athlete => athlete.id !== offender.id);
+    if (offender.isControlled) {
+      switchControlledAthlete(state.athletes, offender.team, body.x, body.y);
+      const remaining = state.athletes.filter(athlete => athlete.team === offender.team);
+      if (remaining[0] && !remaining.some(athlete => athlete.isControlled)) remaining[0].isControlled = true;
+    }
+  }
+  for (const athlete of state.athletes) {
+    athlete.vx = 0;
+    athlete.vy = 0;
+    athlete.tackleTimer = 0;
+  }
+  const team = victim.athlete.team;
+  setControlledAthlete(state.athletes, team, victim.athlete.id);
+  state.ball = {
+    x: body.x + victimDx * foul.fraction, y: body.y + victimDy * foul.fraction,
+    z: 0, vx: 0, vy: 0, vz: 0, ownerId: null, lastTouchTeam: team,
+  };
+  state.setPieceTeam = team;
+  state.setPieceTimer = FREE_KICK_TIMER_SEC;
+  enterDeadBallPhase(state, 'free_kick');
+  return true;
+}
+
 function resolveBallContact(state: MatchEngineState, motions: AthleteMotion[], dt: number, inputs: AthleteInputs): boolean {
   const { ball } = state;
   const dx = ball.vx * dt;
@@ -739,12 +852,25 @@ function resolveBallContact(state: MatchEngineState, motions: AthleteMotion[], d
   for (const motion of motions) {
     const { athlete } = motion;
     if (athlete.id === lockedKicker || athlete.id === lockedReceiver) continue;
-    if (owner && (athlete.team === owner.team || (!exposed && athlete.tackleTimer <= 0))) continue;
+    if (owner && (athlete.team === owner.team || (!exposed && athlete.tackleTimer <= 0 && !motion.input.pressure))) continue;
     const contact = findContact(ball, motion, dx, dy, dz, limit);
     if (contact && (!winner || compareContacts(contact, winner, ball.lastTouchTeam) < 0)) winner = contact;
   }
 
   if (!winner) return false;
+  if (owner && winner.athlete.tackleTimer <= 0) {
+    const balance = effectiveAttribute(owner.profile, 'balance');
+    const opponentBalance = effectiveAttribute(winner.athlete.profile, 'balance');
+    if (balance >= 90 && balance - opponentBalance >= 12 && Math.hypot(owner.vx, owner.vy) > 150) {
+      const defender = winner.athlete;
+      const { nx, ny } = normalize(defender.x - owner.x, defender.y - owner.y);
+      defender.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, defender.x + nx * 10));
+      defender.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, defender.y + ny * 10));
+      defender.vx = 0;
+      defender.vy = 0;
+      return false;
+    }
+  }
   ball.x += dx * winner.fraction;
   ball.y += dy * winner.fraction;
   ball.z = Math.max(0, ball.z + dz * winner.fraction);
@@ -899,7 +1025,7 @@ export function stepMatch(
     return;
   }
 
-  if (state.phase === 'corner' || state.phase === 'goal_kick') {
+  if (state.phase === 'corner' || state.phase === 'goal_kick' || state.phase === 'free_kick') {
     state.setPieceTimer -= dt;
     const team = state.setPieceTeam ?? 'blue';
     const kicker = state.phase === 'goal_kick'
@@ -914,12 +1040,18 @@ export function stepMatch(
     if (triggered || state.setPieceTimer <= 1e-9) {
       const defaultDirX = getAttackDirection(team, state.attackSideFlipped);
       const { nx, ny } = normalize(input.dx || defaultDirX, input.dy || 0);
-      const speed = input.lob ? LOB_SPEED_XY : PASS_SPEED * passPowerMultiplier(input.passCharge);
-      state.ball.vx = nx * speed;
-      state.ball.vy = ny * speed;
-      state.ball.vz = input.lob ? LOB_SPEED_Z : 60;
-      state.ball.lastTouchTeam = team;
-      if (kicker) recordContact(state, input.lob ? 'lob' : 'pass', 1, kicker);
+      const freeKick = state.phase === 'free_kick';
+      if (freeKick && kicker && input.shootCharge > 0) {
+        handleBallActions(state, kicker, input, inputsByAthleteId, { nx, ny }, 1);
+      } else {
+        const speed = input.lob ? LOB_SPEED_XY : PASS_SPEED * passPowerMultiplier(input.passCharge);
+        state.ball.vx = nx * speed;
+        state.ball.vy = ny * speed;
+        state.ball.vz = input.lob ? LOB_SPEED_Z : 60;
+        if (freeKick && kicker) kickerLockMap.set(state, { id: kicker.id, timer: 0.22 });
+        state.ball.lastTouchTeam = team;
+        if (kicker) recordContact(state, input.lob ? 'lob' : 'pass', 1, kicker);
+      }
       state.setPieceTeam = null;
       state.setPieceTimer = 0;
       state.phase = 'playing';
@@ -961,6 +1093,7 @@ export function stepMatch(
     delete flight.prepared;
   }
 
+  const pressing = playersApplyingPressure(state, inputsByAthleteId);
   const motions: AthleteMotion[] = [];
   let possession: { athlete: AthleteState; input: PlayerInput; distance: number } | undefined;
   for (const athlete of state.athletes) {
@@ -970,14 +1103,24 @@ export function stepMatch(
     if (!hasBall) handleOffBallInput(state, athlete, input);
 
     const { x, y } = athlete;
-    const movement = hasBall ? input : receivingMovement(state, athlete, input);
+    let movement = hasBall ? input : receivingMovement(state, athlete, input);
+    if (pressing.has(athlete.id)) {
+      movement = {
+        ...movement,
+        dx: Math.abs(state.ball.x - x) < 6 ? 0 : state.ball.x > x ? 1 : -1,
+        dy: Math.abs(state.ball.y - y) < 6 ? 0 : state.ball.y > y ? 1 : -1,
+        pressure: true,
+      };
+    }
     applyAthleteMovement(athlete, movement, hasBall, dt, state.attackSideFlipped);
-    motions.push({ athlete, input, startX: x, startY: y });
+    motions.push({ athlete, input: { ...input, pressure: pressing.has(athlete.id) }, startX: x, startY: y });
 
     if (hasBall) {
       possession = { athlete, input, distance: Math.hypot(athlete.x - x, athlete.y - y) };
     }
   }
+
+  if (enforceSlideFoul(state, motions, dt)) return;
 
   if (possession) {
     touchControlledBall(state, possession.athlete, possession.input, possession.distance, inputsByAthleteId);
@@ -1015,6 +1158,7 @@ export function stepMatch(
 export function toMatchSnapshot(state: MatchEngineState): MatchSnapshot {
   return {
     tick: state.tick,
+    lastCard: state.lastCard,
     phase: state.phase,
     half: state.half,
     clockSeconds: Math.floor(state.clockSeconds),
@@ -1028,6 +1172,7 @@ export function toMatchSnapshot(state: MatchEngineState): MatchSnapshot {
     },
     athletes: state.athletes.map((a) => ({
       id: a.id,
+      profile: a.profile,
       team: a.team,
       role: a.role,
       x: Math.round(a.x * 10) / 10,

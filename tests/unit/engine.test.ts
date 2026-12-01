@@ -980,3 +980,117 @@ it('SIR-258: a finta muda o eixo sem soltar a bola', () => {
   expect(state.ball.ownerId).toBe(athlete.id);
   expect(athlete.vy).toBeLessThan(0);
 });
+
+it.each([1, -1])('SIR-259: dois marcadores pressionam mantendo o cursor (%i)', (side) => {
+  const state = createInitialMatchState('press', 'pvp_1v1', 5);
+  state.phase = 'playing';
+  const controlled = state.athletes.find(a => a.id === 'blue_ATA')!;
+  const second = state.athletes.find(a => a.id === 'blue_DEF')!;
+  const opponent = state.athletes.find(a => a.id === 'white_ATA')!;
+  Object.assign(controlled, { x: 600 - 85 * side, y: 350 });
+  Object.assign(second, { x: 600 - 75 * side, y: 355 });
+  Object.assign(opponent, { x: 600, y: 350 });
+  Object.assign(state.ball, { x: 600, y: 350, ownerId: opponent.id });
+  stepMatch(state, { blue_ATA: { pressure: true, secondPressure: true } }, FIXED_DT);
+  expect(controlled.vx * side).toBeGreaterThan(0);
+  expect(second.vx * side).toBeGreaterThan(0);
+  expect(controlled.isControlled).toBe(true);
+  expect(second.isControlled).toBe(false);
+  stepMatch(state, {}, FIXED_DT);
+  expect(Math.abs(controlled.vx)).toBe(0);
+  expect(Math.abs(second.vx)).toBe(0);
+});
+
+it.each([false, true])('SIR-260: pune carrinho por trás com cartão e falta (%s)', (reverse) => {
+  const state = createInitialMatchState('foul', 'pvp_1v1', 5, { officiated: true });
+  state.phase = 'playing';
+  const victim = state.athletes.find(a => a.id === 'blue_ATA')!;
+  const offender = state.athletes.find(a => a.id === 'white_ATA')!;
+  Object.assign(offender, { x: victim.x - 30, y: victim.y, vx: 460, tackleTimer: 0.2 });
+  Object.assign(state.ball, { x: victim.x + 12, y: victim.y, ownerId: victim.id });
+  if (reverse) state.athletes.reverse();
+  stepMatch(state, {}, FIXED_DT);
+  expect(state.phase).toBe('free_kick');
+  expect(state.lastCard).toMatchObject({ athleteId: offender.id, color: 'yellow' });
+  expect(state.setPieceTeam).toBe(victim.team);
+
+  state.phase = 'playing';
+  Object.assign(offender, { x: victim.x - 30, y: victim.y, vx: 460, tackleTimer: 0.2 });
+  Object.assign(state.ball, { x: victim.x + 12, y: victim.y, ownerId: victim.id });
+  stepMatch(state, {}, FIXED_DT);
+  expect(state.lastCard).toMatchObject({ athleteId: offender.id, color: 'red' });
+  resetPositionsForKickoff(state);
+  expect(state.athletes.some(athlete => athlete.id === offender.id)).toBe(false);
+});
+
+it('SIR-261: condição reproduzível e atributos fortes mudam corrida e chute', () => {
+  const first = createInitialMatchState('profiles', 'pvp_1v1', 5, { conditionSeed: 17 });
+  const second = createInitialMatchState('profiles', 'pvp_1v1', 5, { conditionSeed: 17 });
+  expect(first.athletes.map(a => a.profile)).toEqual(second.athletes.map(a => a.profile));
+  const player = first.athletes.find(a => a.id === 'blue_ATA')!;
+  expect(player.profile).toMatchObject({ topSpeed: expect.any(Number), shotPower: expect.any(Number) });
+  const before = player.profile;
+  resetPositionsForKickoff(first);
+  expect(first.athletes.find(a => a.id === player.id)?.profile).toEqual(before);
+
+  const shoot = (shotPower: number) => {
+    const state = createInitialMatchState('shot-profile', 'pvp_1v1', 5, { conditionSeed: 17 });
+    state.phase = 'playing';
+    const athlete = state.athletes.find(a => a.id === 'blue_ATA')!;
+    athlete.profile = { balance: 75, topSpeed: 75, shotPower, condition: 0 };
+    Object.assign(state.ball, { x: athlete.x, y: athlete.y, ownerId: athlete.id });
+    stepMatch(state, { blue_ATA: { shootCharge: 1, dx: 1 } }, FIXED_DT);
+    return state.ball.vx;
+  };
+  expect(shoot(94)).toBeGreaterThan(shoot(75) * 1.2);
+});
+
+it('SIR-261: velocidade de corrida e resistência ao contato aumentam com o perfil', () => {
+  const challenge = (attribute: number) => {
+    const state = createInitialMatchState('balance', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    const runner = state.athletes.find(a => a.id === 'blue_ATA')!;
+    const defender = state.athletes.find(a => a.id === 'white_ATA')!;
+    runner.profile = { balance: attribute, topSpeed: attribute, shotPower: 75, condition: 0 };
+    Object.assign(runner, { x: 500, y: 300, vx: 330 });
+    Object.assign(defender, { x: 547, y: 300 });
+    Object.assign(state.ball, {
+      x: 535, y: 300, ownerId: runner.id, dribble: { distanceSinceTouch: 0 },
+    });
+    stepMatch(state, { blue_ATA: { dx: 1, sprint: true } }, FIXED_DT);
+    return { owner: state.ball.ownerId, speed: runner.vx };
+  };
+  const normal = challenge(75);
+  const strong = challenge(94);
+  expect(normal.owner).toBe('white_ATA');
+  expect(strong.owner).toBe('blue_ATA');
+  expect(strong.speed).toBeGreaterThan(normal.speed);
+});
+
+it.each([
+  { officiated: true, lateral: false, foul: false },
+  { officiated: true, lateral: true, foul: true },
+  { officiated: false, lateral: true, foul: false },
+])('SIR-260: distingue contato frontal e lateral ($officiated, $lateral)', ({ officiated, lateral, foul }) => {
+  const state = createInitialMatchState('slide', 'pvp_1v1', 5, { officiated });
+  state.phase = 'playing';
+  const victim = state.athletes.find(a => a.id === 'blue_ATA')!;
+  const offender = state.athletes.find(a => a.id === 'white_ATA')!;
+  Object.assign(offender, {
+    x: victim.x + (lateral ? 0 : 35),
+    y: victim.y + (lateral ? 35 : 0),
+    vx: lateral ? 0 : -460,
+    vy: lateral ? -460 : 0,
+    tackleTimer: 0.2,
+  });
+  Object.assign(state.ball, { x: victim.x + 12, y: victim.y, ownerId: victim.id });
+  stepMatch(state, {}, FIXED_DT);
+  expect(state.lastCard?.color).toBe(foul ? 'yellow' : undefined);
+  expect(state.phase).toBe(foul ? 'free_kick' : 'playing');
+  if (foul) {
+    const awarded = state.ball.lastTouchTeam;
+    stepMatch(state, { [victim.id]: { pass: true } }, FIXED_DT);
+    expect(state.phase).toBe('playing');
+    expect(state.ball.lastTouchTeam).toBe(awarded);
+  }
+});

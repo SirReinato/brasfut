@@ -63,12 +63,14 @@ export function useKeyboardControls({
     const emit = (action?: InputAction) => {
       const { dx, dy } = direction();
       const sprint = isHeld(SPRINT_KEYS);
-      const movement = `${dx},${dy},${sprint}`;
+      const pressure = isHeld(PASS_KEYS);
+      const secondPressure = isHeld(SHOOT_KEYS);
+      const movement = `${dx},${dy},${sprint},${pressure},${secondPressure}`;
       if (!action && movement === lastMovement) return;
 
       lastMovement = movement;
       onInputChange({
-        dx, dy, sprint,
+        dx, dy, sprint, pressure, secondPressure,
         pass: false, switchPlayer: false, lob: false, tackle: false, shootCharge: 0,
         ...action,
       });
@@ -134,6 +136,7 @@ export function useKeyboardControls({
         placedDuringCharge = false;
         shotStartedAt = performance.now();
         onChargeChange?.(MIN_CHARGE.shot);
+        emit();
       } else if (group === PASS_KEYS) {
         if (shotStartedAt !== null || pendingShot) {
           cancelCharges();
@@ -142,6 +145,7 @@ export function useKeyboardControls({
         }
         passStart = { startedAt: performance.now(), ...direction() };
         onChargeChange?.(MIN_CHARGE.pass);
+        emit();
       } else if (group === SWITCH_KEYS) {
         emit({ switchPlayer: true });
       } else if (group === LOB_KEYS) {
@@ -158,6 +162,7 @@ export function useKeyboardControls({
         shotStartedAt = null;
         onChargeChange?.(0);
         pendingShot = { shootCharge, ...direction() };
+        emit();
         if (placedDuringCharge) finishShot(true);
         else shotTimer = window.setTimeout(finishShot, SHOT_WINDOW_MS);
         return;

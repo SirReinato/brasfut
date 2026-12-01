@@ -199,6 +199,12 @@ export class PitchRenderer {
       }
     }
 
+    if (snap.lastCard && snap.tick - snap.lastCard.tick < 300) {
+      const team = snap.lastCard.team === 'blue' ? 'AZUL' : 'BRANCO';
+      const card = snap.lastCard.color === 'red' ? 'VERMELHO' : 'AMARELO';
+      this.drawCenterBanner(`CARTÃO ${card} · ${team}`, 145);
+    }
+
     // Overlays de estado
     if (snap.phase === 'goal_celebration') {
       this.drawCenterBanner('GOOOOOL!');
@@ -212,6 +218,8 @@ export class PitchRenderer {
       this.drawCenterBanner(`ESCANTEIO (${snap.setPieceTimer}s)`, 90);
     } else if (snap.phase === 'goal_kick') {
       this.drawCenterBanner(`TIRO DE META (${snap.setPieceTimer}s)`, 90);
+    } else if (snap.phase === 'free_kick') {
+      this.drawCenterBanner(`FALTA (${snap.setPieceTimer}s)`, 90);
     } else if (snap.phase === 'finished') {
       this.drawCenterBanner('FIM DE JOGO');
     }

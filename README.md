@@ -51,6 +51,10 @@ Na recepção da bola, deixe a direção neutra para amortecer ou pressione a di
 
 O cursor acompanha o receptor de um passe assistido. Durante a viagem da bola, use a direção para ajustar a recepção, solte `J/Z` para preparar um passe de primeira ou solte `K/X` para preparar um chute de primeira com a carga acumulada. Sem direção, o passe de primeira mira no passador. Use `Q/Tab` para cancelar o toque preparado e escolher outro atleta, ou combine corrida e `R` para cancelar a assistência mantendo o receptor ativo.
 
+Sem a bola, segure `J/Z` para conter o adversário com o atleta ativo e `K/X` para trazer o segundo marcador. As duas teclas juntas pressionam com dois atletas. Soltar encerra a assistência de marcação.
+
+Em Solo ou ao criar uma sala LAN, escolha **Com arbitragem** para cobrar faltas e aplicar cartões em carrinhos perigosos. A falta é cobrada no ponto da entrada, inclusive dentro da área. O segundo amarelo expulsa o atleta. **Regras de rua** é a opção padrão. As setas de condição ficam acima do campo e indicam o ajuste de equilíbrio, velocidade e força de chute para aquela partida.
+
 O áudio acompanha os contatos confirmados da bola, inclusive no modo espectador. Clique ou pressione uma tecla na página para liberar o áudio no navegador.
 
 A cobrança automática do tiro de meta leva 2 segundos. O escanteio é cobrado automaticamente após 6 segundos.

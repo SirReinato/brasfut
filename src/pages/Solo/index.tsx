@@ -81,6 +81,7 @@ export function Solo() {
   const navigate = useNavigate();
   const [team, setTeam] = useState<TeamSide>('blue');
   const [duration, setDuration] = useState<AllowedDuration>(5);
+  const [officiated, setOfficiated] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -96,6 +97,7 @@ export function Solo() {
       payload: {
         name: `Solo - ${user?.displayName ?? 'Jogador'}`,
         durationMinutes: duration,
+        officiated,
         solo: true,
         team,
       },
@@ -161,6 +163,10 @@ export function Solo() {
           <option value={10}>10 minutos (2 tempos)</option>
         </SelectSoloStl>
 
+        <SelectSoloStl aria-label="Regulamento" value={officiated ? 'officiated' : 'street'} onChange={(e) => setOfficiated(e.target.value === 'officiated')}>
+          <option value="street">Regras de rua</option>
+          <option value="officiated">Com arbitragem</option>
+        </SelectSoloStl>
         <BotaoIniciarStl type="button" disabled={!connected} onClick={handleStartSolo}>
           Iniciar Partida Solo
         </BotaoIniciarStl>
@@ -176,6 +182,8 @@ export function Solo() {
           <code>Espaço</code> · Pausa (bola parada): <code>P</code> ou <code>Esc</code>
           <br />
           Chute colocado: chute + <code>R</code> · Super Cancel: corrida + <code>R</code> · Corte seco: chute + passe
+          <br />
+          Sem a bola, segure passe para conter e chute para chamar o segundo marcador.
         </ControlesBoxStl>
       </SetupCardStl>
     </SoloWrapperStl>

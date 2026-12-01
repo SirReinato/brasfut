@@ -81,6 +81,7 @@ export const GOAL_CELEBRATION_SEC = 2.5;
 export const HALFTIME_SEC = 5;
 export const CORNER_TIMER_SEC = 6;
 export const GOAL_KICK_TIMER_SEC = 2;
+export const FREE_KICK_TIMER_SEC = 4;
 export const PAUSE_DEAD_BALL_TIMEOUT_SEC = 90;
 export const PAUSE_DISCONNECT_TIMEOUT_SEC = 120;
 

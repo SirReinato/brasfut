@@ -56,6 +56,8 @@ const MAX_PENDING_ACTIONS = 8;
 interface MatchInputBuffer {
   movement: PlayerInput;
   actions: PlayerInput[];
+  passStartedInDefense?: boolean;
+  shotStartedInDefense?: boolean;
 }
 
 interface ActiveMatchInstance {
@@ -78,6 +80,7 @@ interface InternalRoom {
   solo: boolean;
   hostUserId: number;
   durationMinutes: AllowedDuration;
+  officiated: boolean;
   status: 'waiting' | 'in_progress' | 'completed';
   mode: '1v1' | 'tournament' | 'solo';
   participants: RoomParticipant[];
@@ -274,7 +277,7 @@ export class RoomManager {
 
   private createRoom(
     client: ConnectedClient,
-    payload: { name: string; durationMinutes: AllowedDuration; solo?: boolean; team?: TeamSide },
+    payload: { name: string; durationMinutes: AllowedDuration; solo?: boolean; team?: TeamSide; officiated?: boolean },
   ): void {
     if (client.roomCode) {
       sendMsg(client.ws, {
@@ -305,6 +308,7 @@ export class RoomManager {
       solo,
       hostUserId: client.user.id,
       durationMinutes: duration,
+      officiated: payload.officiated === true,
       status: solo ? 'in_progress' : 'waiting',
       mode: solo ? 'solo' : '1v1',
       participants: [
@@ -330,7 +334,7 @@ export class RoomManager {
     if (solo) {
       const humanTeam: TeamSide = payload.team === 'white' ? 'white' : 'blue';
       const matchId = `${roomCode}-SOLO`;
-      const engine = createInitialMatchState(matchId, 'solo', duration);
+      const engine = createInitialMatchState(matchId, 'solo', duration, { officiated: room.officiated, conditionSeed: crypto.randomInt(2 ** 32) });
       room.activeMatches.set(matchId, {
         matchId,
         mode: 'solo',
@@ -510,7 +514,7 @@ export class RoomManager {
         whiteUserId: white.userId,
         blueDisplayName: blue.displayName,
         whiteDisplayName: white.displayName,
-        engine: createInitialMatchState(matchId, 'pvp_1v1', room.durationMinutes),
+        engine: createInitialMatchState(matchId, 'pvp_1v1', room.durationMinutes, { officiated: room.officiated, conditionSeed: crypto.randomInt(2 ** 32) }),
         inputsByUserId: new Map(),
         persisted: false,
       });
@@ -542,7 +546,7 @@ export class RoomManager {
         whiteUserId: fixture.whiteUserId,
         blueDisplayName: blue?.displayName ?? 'Azul',
         whiteDisplayName: white?.displayName ?? 'Branco',
-        engine: createInitialMatchState(fixture.matchId, 'tournament', room.durationMinutes),
+        engine: createInitialMatchState(fixture.matchId, 'tournament', room.durationMinutes, { officiated: room.officiated, conditionSeed: crypto.randomInt(2 ** 32) }),
         inputsByUserId: new Map(),
         persisted: false,
       });
@@ -579,8 +583,17 @@ export class RoomManager {
         match.engine.phase === 'paused_dead_ball') return;
 
     const input = clampInput(rawInput);
-    const movement = clampInput({ dx: input.dx, dy: input.dy, sprint: input.sprint });
-    const buffer = match.inputsByUserId.get(userId) ?? { movement, actions: [] };
+    const { dx, dy, sprint, pressure, secondPressure } = input;
+    const movement = clampInput({ dx, dy, sprint, pressure, secondPressure });
+    const buffer: MatchInputBuffer = match.inputsByUserId.get(userId)
+      ?? { movement: clampInput(undefined), actions: [] };
+    const team = match.blueUserId === userId ? 'blue' : 'white';
+    const owner = match.engine.athletes.find(athlete => athlete.id === match.engine.ball.ownerId);
+    const defending = owner !== undefined && owner.team !== team;
+    if (pressure && !buffer.movement.pressure) buffer.passStartedInDefense = defending;
+    if (secondPressure && !buffer.movement.secondPressure) buffer.shotStartedInDefense = defending;
+    if (input.passCharge !== undefined && buffer.passStartedInDefense) input.pass = false;
+    if (buffer.shotStartedInDefense) input.shootCharge = 0;
     buffer.movement = movement;
     const phase = match.engine.phase;
     const flight = match.engine.ball.passFlight;
@@ -591,7 +604,7 @@ export class RoomManager {
       delete flight.prepared;
       flight.manualOverride = true;
     }
-    const acceptsActions = phase === 'playing' || phase === 'corner' || phase === 'goal_kick';
+    const acceptsActions = phase === 'playing' || phase === 'corner' || phase === 'goal_kick' || phase === 'free_kick';
     const hasAction = input.pass || input.switchPlayer || input.lob || input.tackle
       || input.fakeShot || input.superCancel || input.shootCharge > 0;
     if (acceptsActions && hasAction && buffer.actions.length < MAX_PENDING_ACTIONS) {
@@ -755,7 +768,10 @@ export class RoomManager {
       const buffer = match.inputsByUserId.get(userId);
       const controlled = match.engine.athletes.find((a) => a.team === team && a.isControlled);
       if (buffer && controlled) {
-        combined[controlled.id] = buffer.actions.shift() ?? buffer.movement;
+        const action = buffer.actions.shift() ?? buffer.movement;
+        combined[controlled.id] = {
+          ...action, pressure: buffer.movement.pressure, secondPressure: buffer.movement.secondPressure,
+        };
       }
     }
 
@@ -865,7 +881,7 @@ export class RoomManager {
         whiteUserId: p2.userId,
         blueDisplayName: p1.displayName,
         whiteDisplayName: p2.displayName,
-        engine: createInitialMatchState(finalId, 'tournament_final', room.durationMinutes),
+        engine: createInitialMatchState(finalId, 'tournament_final', room.durationMinutes, { officiated: room.officiated, conditionSeed: crypto.randomInt(2 ** 32) }),
         inputsByUserId: new Map(),
         persisted: false,
       });
@@ -914,6 +930,7 @@ export class RoomManager {
       solo: room.solo,
       hostUserId: room.hostUserId,
       durationMinutes: room.durationMinutes,
+      officiated: room.officiated,
       status: room.status,
       mode: room.mode,
       participants: room.participants,
@@ -958,6 +975,7 @@ export class RoomManager {
         playerCount: room.participants.length,
         maxPlayers: MAX_ROOM_PLAYERS,
         durationMinutes: room.durationMinutes,
+        officiated: room.officiated,
         status: room.status,
       });
     }

@@ -122,6 +122,7 @@ export function Home() {
   const navigate = useNavigate();
   const [roomName, setRoomName] = useState('');
   const [duration, setDuration] = useState<AllowedDuration>(5);
+  const [officiated, setOfficiated] = useState(false);
 
   useEffect(() => {
     if (roomState && !roomState.solo) {
@@ -137,6 +138,7 @@ export function Home() {
       payload: {
         name: roomName.trim() || 'Sala LAN',
         durationMinutes: duration,
+        officiated,
         solo: false,
       },
     });
@@ -186,6 +188,10 @@ export function Home() {
             <option value={7}>7 minutos (2 tempos)</option>
             <option value={10}>10 minutos (2 tempos)</option>
           </SelectDuracaoStl>
+          <SelectDuracaoStl aria-label="Regulamento" value={officiated ? 'officiated' : 'street'} onChange={(e) => setOfficiated(e.target.value === 'officiated')}>
+            <option value="street">Regras de rua</option>
+            <option value="officiated">Com arbitragem</option>
+          </SelectDuracaoStl>
           <BotaoPrimarioStl type="submit" disabled={!connected}>
             Criar Sala LAN
           </BotaoPrimarioStl>
@@ -202,6 +208,7 @@ export function Home() {
               <div>
                 <strong>{room.name}</strong> ({room.roomCode}) · Host: {room.hostDisplayName} ·{' '}
                 {room.playerCount}/{room.maxPlayers} jogadores · {room.durationMinutes} min ·{' '}
+                {room.officiated ? 'Com arbitragem' : 'Regras de rua'} ·{' '}
                 {room.status === 'waiting' ? 'Aguardando' : 'Em andamento'}
               </div>
               <BotaoSecundarioStl

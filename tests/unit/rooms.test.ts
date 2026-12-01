@@ -197,6 +197,8 @@ describe('SIR-248: passe e chute de primeira', () => {
       const advance = () => vi.advanceTimersToNextTimer();
 
       engine.phase = 'playing';
+      // A referência da SIR-248 usa atletas neutros nos mesmos pontos do campo.
+      for (const athlete of engine.athletes) delete athlete.profile;
       Object.assign(player('blue_ATA'), { x: 400, y: 350 });
       Object.assign(player('blue_ALA_N'), { x: 500, y: 350 });
       Object.assign(player('white_DEF'), scenario === 'intercepted' ? { x: 459, y: 350 } : { x: 500, y: 550 });
@@ -401,6 +403,46 @@ it.each([0, 24])('SIR-254: mantém 3600 ticks por minuto com atraso inicial de %
     vi.advanceTimersByTime(60_000);
     const snapshots = messages.filter((message) => message.type === 'match:snapshot');
     expect(snapshots.at(-1)?.payload.snapshot.tick).toBe(3600);
+  } finally {
+    manager.stopLoop();
+    vi.useRealTimers();
+  }
+});
+
+it('SIR-259: soltar a tecla da dobra após recuperar a bola não chuta', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const manager = new RoomManager();
+  const { ws } = createMockSocket();
+  try {
+    manager.handleConnection(ws, makeUser(901, 'Pressão'));
+    manager.handleMessage(901, {
+      type: 'room:create',
+      payload: { name: 'Pressão', durationMinutes: 5, solo: true, team: 'blue' },
+    });
+    const room = [...manager['rooms'].values()][0];
+    const match = [...room.activeMatches.values()][0];
+    const { engine } = match;
+    engine.phase = 'playing';
+    const ours = engine.athletes.find(a => a.id === 'blue_ATA')!;
+    const theirs = engine.athletes.find(a => a.id === 'white_ATA')!;
+    const send = (input: Partial<MatchInput>) => manager.handleMessage(901, {
+      type: 'match:input', payload: { matchId: match.matchId, input: clampInput(input) },
+    }, ws);
+    Object.assign(engine.ball, { ownerId: theirs.id, x: theirs.x, y: theirs.y });
+    send({ secondPressure: true });
+    Object.assign(engine.ball, { ownerId: ours.id, x: ours.x, y: ours.y });
+    send({ secondPressure: false });
+    send({ shootCharge: 1 });
+    manager.startLoop();
+    vi.advanceTimersToNextTimer();
+    expect(engine.contacts.some(contact => contact.kind === 'shot')).toBe(false);
+    expect(engine.ball.ownerId).toBe(ours.id);
+
+    send({ secondPressure: true });
+    send({ secondPressure: false });
+    send({ shootCharge: 1 });
+    vi.advanceTimersToNextTimer();
+    expect(engine.contacts.map(contact => contact.kind)).toContain('shot');
   } finally {
     manager.stopLoop();
     vi.useRealTimers();

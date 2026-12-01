@@ -72,7 +72,7 @@ Considera-se "alteração estrutural" qualquer uma das seguintes ações (lista 
 ### 5. Construção Literal e Respeito Estrito ao Escopo da Versão
 
 * Implemente estritamente os requisitos especificados no design aprovado (`00-anything/01 - design brasfut v1 2026-11-27/design_draft.md`) e na issue do marco atual.
-* **Não invente features fora do escopo da v1** (ex.: controle USB/gamepad, 3D/Three.js, 11x11, impedimento, laterais, faltas/cartões, pênaltis ou auto-cadastro público).
+* **Não invente features fora do escopo da v1** (ex.: controle USB/gamepad, 3D/Three.js, 11x11, impedimento, laterais, pênaltis ou auto-cadastro público).
 
 ---
 
@@ -167,6 +167,18 @@ O servidor agenda os passos de 1/60 s por relógio monotônico, com até oito pa
 Passe (`J/Z`) e chute (`K/X`) carregam em 200 e 320 ms. A fila mantém a ordem, direção e potência do comando. A aceleração e a frenagem mudam o módulo da velocidade. Um novo comando digital muda o ângulo em um tick. A condução segue por contatos espaçados.
 
 O disparo de chute abre uma janela de 80 ms para pressionar `R` (colocado) ou `J/Z` (corte seco). `R` durante a carga também marca o colocado. O chute forte de fora da área ganha velocidade horizontal e usa impulso vertical menor. Corrida (`E/Shift/Espaço`) junto com `R` cancela a assistência e o toque preparado, mantendo o cursor no receptor. Perda de foco limpa cargas e janela pendente.
+
+### Pressão, arbitragem e condição (SIR-259 a SIR-261)
+
+`J/Z` aciona contenção do atleta ativo e `K/X` indica a dobra enquanto o adversário possui a bola. O servidor descarta a finalização ou o passe se a pressão começou na defesa. A dobra usa o companheiro de linha mais próximo do portador. O cursor continua no atleta ativo durante a pressão e segue a regra de troca por posse no desarme.
+
+O regulamento opcional **Com arbitragem** pode ser escolhido no Solo e na criação de salas LAN. Carrinho lateral ou por trás em contato com o portador recebe cartão. Pela frente, o toque na bola deve preceder ou coincidir com o contato corporal. O segundo amarelo expulsa e persiste até o fim. A falta é cobrada do ponto da infração, também dentro da área, com cobrança automática em quatro segundos. O último cartão faz parte do snapshot recebido por jogadores e espectadores.
+
+Cada atleta tem atributos base por função. O servidor gera uma semente por partida, da qual saem setas estáveis de −2 a +2. Cada grau ajusta os atributos em três pontos. Velocidade e força de chute ganham um bônus adicional a partir de 90. Equilíbrio de pelo menos 90 com vantagem de 12 pontos preserva a posse em contato comum quando o portador está em movimento. O snapshot transmite os perfis aos clientes e o painel de condição exibe as setas na saída de bola e sob consulta durante a partida.
+
+### Validação da SIR-262
+
+Os lances da SIR-242 continuam a referência determinística. No giro de 90°, a bola avança 3,00 unidades no tick 7 e muda de eixo no toque do tick 9. Em Chromium a 720p e loopback, as amostras de 60 s mediram p95 de 16,7 ms em Solo, 16,8 ms em LAN e 16,7 ms em espectador. O resultado detalhado fica em `00-anything/04 - plano de jogabilidade 2026-12-01/sir-262/relatorio.md`. Avaliação jogada e medições da etapa em 1080p seguem pendentes.
 
 ### Condução por toques
 
@@ -359,7 +371,7 @@ brasFut/
 ## 6. Regras de negócio e jogo (v1)
 
 1. **Times:** Apenas dois times na v1 — **Azul Escuro** (`#0b2545`) e **Branco** (`#f8f9fa`).
-2. **Formato 5x5 e Regras de Rua:** Sem impedimento, sem faltas/cartões/pênaltis, **paredão lateral sólido** (sem lateral) e **linha de fundo aberta** (gol, escanteio com timer de 6 s ou tiro de meta com cobrança automática em 2 s).
+2. **Formato 5x5 e Regras de Rua:** O regulamento de rua é o padrão, sem impedimento, faltas, cartões ou pênaltis, **paredão lateral sólido** (sem lateral) e **linha de fundo aberta** (gol, escanteio com timer de 6 s ou tiro de meta com cobrança automática em 2 s).
 3. **Duração:** Selecionável entre **5, 7 ou 10 minutos** (dois tempos com troca de lado).
 4. **Controles (v1):** Apenas teclado na partida (`WASD`/Setas + `J/Z` passe/troca, `Q/Tab` troca de jogador sem a bola, `K/X` chute com barra de força, `L/C` lançamento/carrinho, `E/Shift/Espaço` corrida, `R` modificador, `P/Escape` pausa). Controle USB fica para fase futura.
 5. **Campeonato com Rodadas Paralelas (3 a 5 jogadores):**
@@ -468,3 +480,7 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-256:** Cortes digitais imediatos em oito direções e verificação espelhada da condução. |
 | 2026-12-01 | Agente IA | **SIR-257:** Finalizações de longa distância e chute colocado com janela de modificador. |
 | 2026-12-01 | Agente IA | **SIR-258:** Super Cancel e corte seco de chute, com tratamento de fila e testes de teclado. |
+| 2026-12-01 | Agente IA | **SIR-259:** Contenção, dobra e bloqueio de ação de ataque iniciada como pressão. |
+| 2026-12-01 | Agente IA | **SIR-260:** Regulamento opcional com faltas, cartão e expulsão, exibido no Canvas. |
+| 2026-12-01 | Agente IA | **SIR-261:** Perfis dos atletas, condição por partida e setas sincronizadas por snapshot. |
+| 2026-12-01 | Agente IA | **SIR-262:** Regressões determinísticas e medições a 720p em Solo, LAN e espectador. Avaliação jogada pendente. |

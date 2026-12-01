@@ -341,7 +341,7 @@ export function Room() {
               : roomState.mode === 'solo'
                 ? 'Solo'
                 : '1v1 LAN'}{' '}
-            · Jogadores: {roomState.participants.length}/5 · Duração: {roomState.durationMinutes} min
+            · Jogadores: {roomState.participants.length}/5 · Duração: {roomState.durationMinutes} min · {roomState.officiated ? 'Com arbitragem' : 'Regras de rua'}
           </MetaTextStl>
         </HeaderInfoStl>
 
