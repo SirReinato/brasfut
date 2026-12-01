@@ -112,6 +112,17 @@ O marco proposto é a **v1.1.0**. O objetivo é reconhecer a direção da corrid
 
 **Decisões do protótipo.** A câmera B acompanha a posição da bola no chão, com zona morta, amortecimento e limites nas bordas. O recorte de 75% usa a lateral próxima como referência. As metas da etapa de arte seguem como elevação aparente entre 35° e 45°, atletas próximos de 36–48 px em 720p e bola distante com pelo menos 6 px de diâmetro. A estimativa preliminar é de 6–12 dias úteis, dependendo da produção de arte. A aprovação visual e os testes de entrega orientam a publicação do marco.
 
+
+**Validação da SIR-241.** Em Chromium headless no equipamento local com Intel Core i5-1235U, foram medidos 60 s por cenário com dez atletas. Os intervalos entre frames vêm de `requestAnimationFrame`. O servidor e os clientes usaram WebSocket real por loopback.
+
+| Modo | p95 em 720p | Quadros acima de 33 ms | p95 em 1080p | Quadros acima de 33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Solo | 16,7 ms | 0 | 16,7 ms | 0 |
+| LAN 1v1 | 33,4 ms | 800 | 16,8 ms | 10 |
+| Espectador | 33,4 ms | 477 | 16,8 ms | 30 |
+
+Na repetição em 720p, mantendo os demais clientes conectados com o desenho do Canvas suspenso, LAN mediu p95 de 16,8 ms e espectador 16,7 ms, ambos com zero quadros acima de 33 ms. O Canvas foi exibido a cerca de 1040×607 px nos dois viewports. A matriz principal registra o custo de concentrar os clientes numa máquina e a repetição aproxima uma tela por estação. As capturas, roteiro e dados brutos estão no relatório local `00-anything/03 - plano visual 2.5D 2026-12-01/sir-241/relatorio.md`.
+
 ---
 
 ## 2. Stack técnica
@@ -338,3 +349,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-238:** Câmera lateral móvel de 75% da largura na lateral próxima, com zona morta, amortecimento e limites. Projeção compartilhada por marcações, traves, atletas, bola e sombras no Canvas. Testes de projeção em 	ests/unit/projection.test.ts. |
 | 2026-12-01 | Agente IA | **SIR-239:** Atlas original em `public/art/athletes.png` com cinco vistas-base por uniforme, espelhamento para oito direções, pose parada e quatro quadros de corrida por vista. `AthleteSprites.ts` seleciona a pose pela direção do snapshot e pela distância interpolada, com pivô nos pés. O build Docker copia `public/`. Vitest cobre direções, passada e reposicionamento. |
 | 2026-12-01 | Agente IA | **SIR-240:** Composição do Canvas com sombras e candidato de Q/Tab no gramado, atletas ordenados pelos pés interpolados e bola aérea ordenada por posição e altura. Rede ao fundo e segmentos de postes/travessa na cena. Cursor, fôlego e carga sobre o atleta. MatchCanvas inicializa o atlas compartilhado e o renderizador usa representação alternativa em caso de falha. |
+| 2026-12-01 | Agente IA | **SIR-241:** Medições e capturas de Solo, LAN e espectador em 720p e 1080p. Vitest cobre redimensionamento e Playwright cobre Q/Tab, carga de chute e fallback do atlas a 390 px. |

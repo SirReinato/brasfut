@@ -23,6 +23,13 @@ function getAdminCredentials(): { username: string; password: string } {
 test('redireciona não autenticados para /login, autentica admin e conecta WebSocket', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
+  const matchInputs: Array<{ switchPlayer: boolean; shootCharge: number }> = [];
+  page.on('websocket', socket => {
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(payload.toString());
+      if (message.type === 'match:input') matchInputs.push(message.payload.input);
+    });
+  });
 
   const { username, password } = getAdminCredentials();
 
@@ -57,9 +64,67 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   await page.goto('/solo');
   await page.getByRole('button', { name: 'Iniciar Partida Solo' }).click();
   await expect(page.getByTestId('match-canvas')).toBeVisible();
+  for (const key of ['q', 'Tab']) {
+    const before = matchInputs.length;
+    await page.keyboard.press(key);
+    await expect.poll(() => matchInputs.slice(before).some(input => input.switchPlayer)).toBe(true);
+  }
+  await page.keyboard.down('k');
+  try {
+    await expect.poll(() => page.getByTestId('match-canvas').evaluate((element: HTMLCanvasElement) => {
+      const pixels = element.getContext('2d')?.getImageData(0, 0, element.width, element.height).data;
+      if (!pixels) return false;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] === 255 && pixels[i + 1] === 133 && pixels[i + 2] === 107) return true;
+      }
+      return false;
+    })).toBe(true);
+  } finally {
+    await page.keyboard.up('k');
+  }
+  await expect.poll(() => matchInputs.some(input => input.shootCharge > 0.75)).toBe(true);
   await page.getByRole('button', { name: 'Encerrar e Voltar ao Lobby' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('heading', { name: 'Modo Solo (5x5 vs. Bot)' })).toBeVisible();
 
+  expect(errors).toEqual([]);
+});
+
+test('mantém a partida Solo utilizável em tela estreita quando o atlas falha', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/art/athletes.png', route => route.abort());
+  const assetFailure = page.waitForEvent('requestfailed', request => request.url().endsWith('/art/athletes.png'));
+
+  const { username, password } = getAdminCredentials();
+  await page.goto('/');
+  await page.getByLabel('Usuário').fill(username);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByTestId('ws-status')).toContainText('WS: Online');
+  await page.getByRole('button', { name: 'Jogar Solo' }).click();
+  await page.getByRole('button', { name: 'Iniciar Partida Solo' }).click();
+  await assetFailure;
+
+  const canvas = page.getByTestId('match-canvas');
+  await expect(canvas).toBeVisible();
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+
+  // A cor interna azul do marcador de contingência só aparece depois de desenhar os atletas.
+  await expect.poll(() => canvas.evaluate((element: HTMLCanvasElement) => {
+    const ctx = element.getContext('2d');
+    const pixels = ctx?.getImageData(0, 0, element.width, element.height).data;
+    if (!pixels) return false;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] === 11 && pixels[i + 1] === 37 && pixels[i + 2] === 69 && pixels[i + 3] === 255) return true;
+    }
+    return false;
+  })).toBe(true);
+
+  await page.getByRole('button', { name: 'Encerrar e Voltar ao Lobby' }).click();
+  await expect(page).toHaveURL(/\/$/);
   expect(errors).toEqual([]);
 });

@@ -53,3 +53,5 @@ A câmera lateral acompanha a posição da bola no gramado. O enquadramento cobr
 Os atletas usam o atlas original em `public/art/athletes.png`. O Vite inclui o PNG no build e a imagem Docker inclui `public/` na etapa de compilação.
 
 O triângulo amarelo identifica o atleta ativo. O anel tracejado indica o candidato a Q/Tab quando o time está sem a bola. Acima do atleta ativo ficam o fôlego e, ao segurar K/X, a carga de chute.
+
+O Playwright também verifica os comandos Q/Tab, a barra de carga e a entrada no Modo Solo em viewport de 390 px com o atlas indisponível. As medições da apresentação 2.5D estão na seção da SIR-241 do AGENTS.md.

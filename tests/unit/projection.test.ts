@@ -40,6 +40,22 @@ describe('projeção da câmera lateral', () => {
     expect(moved.x).toBeGreaterThan(new PitchProjection(1200, 700).project(450, 350).x);
   });
 
+  it.each([[1280, 720], [1920, 1080], [366, 214]])(
+    'preserva o enquadramento ao alterar o viewport para %sx%s',
+    (width, height) => {
+      const projection = new PitchProjection(width, height);
+      const reference = new PitchProjection(1200, 700);
+      projection.follow(900, 0);
+      reference.follow(900, 0);
+      for (const [x, y] of [[1200, 0], [1200, PITCH_HEIGHT], [825, 350]]) {
+        const actual = projection.project(x, y);
+        const expected = reference.project(x, y);
+        expect(actual.x / width).toBeCloseTo(expected.x / 1200);
+        expect(actual.y / height).toBeCloseTo(expected.y / 700);
+      }
+    },
+  );
+
   it.each([0, PITCH_WIDTH])('enquadra os dois escanteios e os postes do fundo x=%s', end => {
     const camera = new PitchProjection(1200, 700);
     camera.follow(end, 0);
