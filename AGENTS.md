@@ -208,6 +208,14 @@ A SIR-250 registra o tipo, a sequência por partida, o tick, a fração do tick,
 
 ---
 
+### Validação da jogabilidade
+
+A SIR-251 compara a tag `v1.1.0` com o candidato `bc39e69` na mesma máquina, em produção local com Chromium headless. Cada janela mede 60 segundos com dez atletas. O candidato ficou em até 20 ms de p95 em Solo nas duas resoluções e LAN em 720p. Com todos os Canvases em uma máquina, espectador 720p, LAN 1080p e espectador 1080p mediram 33,4 ms, 33,3 ms e 49,9 ms. Os três casos mediram 16,7 ms e zero intervalos acima de 33 ms na repetição com um Canvas ativo. A referência ficou em até 16,8 ms no p95 das seis janelas.
+
+Os casos de tabela, domínio orientado, sprint, interceptação e chute de primeira estão cobertos em Vitest. O Playwright verifica o fluxo de teclado e confirmação do contato até o áudio, inclusive a supressão de retransmissão. O relatório, os JSONs e as capturas estão em `00-anything/04 - plano de jogabilidade 2026-12-01/sir-251/`. A avaliação jogada e a aprovação do marco estão pendentes.
+
+---
+
 ## 2. Stack técnica
 
 | Camada | Tecnologia | Observações |
@@ -445,3 +453,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-248:** Controle antecipado em passe, devolução e chute de primeira, janela do comando e cancelamento por interceptação ou troca manual. |
 | 2026-12-01 | Agente IA | **SIR-249:** Apoio diagonal, continuidade do passador, interceptação projetada e cobertura por função, verificados em 2 contra 1 espelhado no 5x5. |
 | 2026-12-01 | Agente IA | **SIR-250:** Contatos confirmados entre snapshots orientam som, trajetória e cursor no Canvas. Sequências verificadas em Solo, LAN e espectador. |
+| 2026-12-01 | Agente IA | **SIR-251:** Comparação de desempenho em Solo, LAN e espectador e verificação Playwright da reprodução única do áudio. Avaliação jogada do candidato pendente. |

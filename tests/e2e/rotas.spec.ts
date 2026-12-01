@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { MatchInput } from '../../src/shared/types';
+import type { BallContactEvent, MatchInput, ServerToClientMessage } from '../../src/shared/types';
 const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 
 function getAdminCredentials(): { username: string; password: string } {
@@ -127,6 +127,92 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   await expect(page.getByRole('heading', { name: 'Modo Solo (5x5 vs. Bot)' })).toBeVisible();
 
   expect(errors).toEqual([]);
+});
+
+test('SIR-251: o áudio no Canvas reage aos contatos confirmados uma vez', async ({ page }) => {
+  await page.addInitScript(() => {
+    const played: string[] = [];
+    Object.defineProperty(window, 'brasfutTestContacts', { value: played });
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when?: number) {
+      if (this.type === 'triangle') played.push(this.type);
+      return start.call(this, when);
+    };
+  });
+
+  let sentShot = false;
+  let snapshots = 0;
+  let deliver = false;
+  let replay = false;
+  let batch: BallContactEvent[] | undefined;
+  await page.routeWebSocket('**/ws', (client) => {
+    const server = client.connectToServer();
+    client.onMessage((raw) => {
+      const message = JSON.parse(raw.toString());
+      if (message.type === 'match:input' && message.payload.input.shootCharge > 0) sentShot = true;
+      server.send(raw);
+    });
+    server.onMessage((raw) => {
+      const message = JSON.parse(raw.toString()) as ServerToClientMessage;
+      if (message.type !== 'match:snapshot') {
+        client.send(raw);
+        return;
+      }
+      snapshots++;
+      const { snapshot } = message.payload;
+      if (deliver && !batch) {
+        const point = {
+          x: snapshot.ball.x, y: snapshot.ball.y, z: snapshot.ball.z,
+          tick: snapshot.tick, athleteId: 'blue_ATA', team: 'blue', controlledAthleteId: 'blue_ATA',
+        } as const;
+        batch = [
+          { ...point, sequence: 1, kind: 'pass', fraction: 0.25 },
+          { ...point, sequence: 2, kind: 'control', fraction: 0.75 },
+        ];
+        message.payload.contacts = batch;
+      } else {
+        message.payload.contacts = replay ? batch : undefined;
+      }
+      client.send(JSON.stringify(message));
+    });
+  });
+
+  const credentials = getAdminCredentials();
+  const admin = await page.request.post('/api/auth/login', { data: credentials });
+  expect(admin.ok()).toBe(true);
+  const username = `e2e_audio_${Date.now()}`;
+  const password = 'e2e_audio_local';
+  const created = await page.request.post('/api/admin/users', {
+    data: { username, password, displayName: 'Áudio E2E', role: 'player' },
+  });
+  expect(created.status()).toBe(201);
+  await page.request.post('/api/auth/logout');
+  await page.goto('/');
+  await page.getByLabel('Usuário').fill(username);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByTestId('ws-status')).toContainText('WS: Online');
+  await page.getByRole('button', { name: 'Jogar Solo' }).click();
+  await page.getByRole('button', { name: 'Iniciar Partida Solo' }).click();
+  const canvas = page.getByTestId('match-canvas');
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => snapshots).toBeGreaterThan(1);
+  await canvas.click();
+  await page.keyboard.press('k');
+  await expect.poll(() => sentShot).toBe(true);
+  const before = snapshots;
+  await expect.poll(() => snapshots).toBeGreaterThan(before + 1);
+  const audioCount = () => page.evaluate(() =>
+    (window as Window & { brasfutTestContacts?: string[] }).brasfutTestContacts?.length ?? 0,
+  );
+  expect(await audioCount()).toBe(0);
+
+  deliver = true;
+  await expect.poll(audioCount).toBe(2);
+  replay = true;
+  const after = snapshots;
+  await expect.poll(() => snapshots).toBeGreaterThan(after + 1);
+  expect(await audioCount()).toBe(2);
 });
 
 test('mantém a partida Solo utilizável em tela estreita quando o atlas falha', async ({ page }) => {
