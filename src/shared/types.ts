@@ -103,6 +103,21 @@ export interface BallState {
   lastTouchTeam: TeamSide | null;
 }
 
+export type BallContactKind = 'pass' | 'shot' | 'lob' | 'control' | 'deflect';
+
+export interface BallContactEvent {
+  sequence: number;
+  tick: number;
+  fraction: number;
+  kind: BallContactKind;
+  athleteId: string | null;
+  team: TeamSide | null;
+  controlledAthleteId: string | null;
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface MatchEngineState {
   matchId: string;
   mode: MatchMode;
@@ -117,6 +132,8 @@ export interface MatchEngineState {
   maxDeficitBlue: number;
   maxDeficitWhite: number;
   ball: BallState;
+  contactSequence: number;
+  contacts: BallContactEvent[];
   athletes: AthleteState[];
   setPieceTeam: TeamSide | null;
   setPieceCornerTop: boolean;
@@ -247,4 +264,4 @@ export type ServerToClientMessage =
   | { type: 'room:error'; payload: { code: string; message: string } }
   | { type: 'lobby:rooms'; payload: { rooms: RoomSummary[] } }
   | { type: 'room:state'; payload: RoomState }
-  | { type: 'match:snapshot'; payload: { matchId: string; snapshot: MatchSnapshot } };
+  | { type: 'match:snapshot'; payload: { matchId: string; snapshot: MatchSnapshot; contacts?: BallContactEvent[] } };

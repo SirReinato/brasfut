@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import type {
+  BallContactEvent,
   ClientToServerMessage,
   MatchSnapshot,
   RoomState,
@@ -14,6 +15,7 @@ interface SocketContextValue {
   roomState: RoomState | null;
   lastError: string | null;
   latestSnapshotsRef: MutableRefObject<Map<string, MatchSnapshot>>;
+  contactsByMatchRef: MutableRefObject<Map<string, BallContactEvent[]>>;
   sendMessage: (msg: ClientToServerMessage) => void;
   clearError: () => void;
 }
@@ -29,6 +31,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
   const wsRef = useRef<WebSocket | null>(null);
   const latestSnapshotsRef = useRef<Map<string, MatchSnapshot>>(new Map());
+  const contactsByMatchRef = useRef<Map<string, BallContactEvent[]>>(new Map());
 
   useEffect(() => {
     if (!user) {
@@ -37,6 +40,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       setConnected(false);
       setRoomState(null);
       setLobbyRooms([]);
+      contactsByMatchRef.current.clear();
       return;
     }
 
@@ -66,10 +70,15 @@ export function SocketProvider({ children }: { children: ReactNode }) {
             case 'room:error':
               setLastError(msg.payload.message);
               break;
-            case 'match:snapshot':
-              // Buffer mutável sem re-render React a 30Hz
-              latestSnapshotsRef.current.set(msg.payload.matchId, msg.payload.snapshot);
+            case 'match:snapshot': {
+              const { matchId, snapshot, contacts } = msg.payload;
+              latestSnapshotsRef.current.set(matchId, snapshot);
+              if (contacts?.length) {
+                const pending = contactsByMatchRef.current.get(matchId) ?? [];
+                contactsByMatchRef.current.set(matchId, [...pending, ...contacts].slice(-64));
+              }
               break;
+            }
           }
         } catch {
           // ignore malformed messages
@@ -98,6 +107,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     if (msg.type === 'room:leave') {
       setRoomState(null);
       latestSnapshotsRef.current.clear();
+      contactsByMatchRef.current.clear();
     }
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -115,6 +125,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
         roomState,
         lastError,
         latestSnapshotsRef,
+        contactsByMatchRef,
         sendMessage,
         clearError,
       }}

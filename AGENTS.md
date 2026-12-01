@@ -202,6 +202,12 @@ A SIR-249 abre um apoio diagonal quando o portador está pressionado. A IA escol
 
 ---
 
+### Contatos confirmados no Canvas e no áudio
+
+A SIR-250 registra o tipo, a sequência por partida, o tick, a fração do tick, o ponto da bola e o atleta relacionado em cada contato confirmado. O RoomManager inclui os contatos produzidos desde o último broadcast em `match:snapshot`. Solo, LAN e espectadores da partida recebem a mesma sequência. O buffer mutável de `useSocket.tsx` guarda contatos que chegam entre quadros. O Canvas usa o ponto real de contato na interpolação da bola e troca o cursor na mesma linha do tempo. A posição interpolada alimenta sombra, câmera e oclusão. O áudio toca uma vez por sequência após a interação que libera o áudio do navegador.
+
+---
+
 ## 2. Stack técnica
 
 | Camada | Tecnologia | Observações |
@@ -438,3 +444,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-247:** Primeiro domínio amortecido, orientado ou com sobra conforme o contato. Lançamento e disputa simultânea da SIR-242 verificados com as ordens normal e invertida. |
 | 2026-12-01 | Agente IA | **SIR-248:** Controle antecipado em passe, devolução e chute de primeira, janela do comando e cancelamento por interceptação ou troca manual. |
 | 2026-12-01 | Agente IA | **SIR-249:** Apoio diagonal, continuidade do passador, interceptação projetada e cobertura por função, verificados em 2 contra 1 espelhado no 5x5. |
+| 2026-12-01 | Agente IA | **SIR-250:** Contatos confirmados entre snapshots orientam som, trajetória e cursor no Canvas. Sequências verificadas em Solo, LAN e espectador. |

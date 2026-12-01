@@ -66,6 +66,7 @@ import type {
   AllowedDuration,
   AthleteRole,
   AthleteState,
+  BallContactKind,
   BallState,
   MatchEngineState,
   MatchMode,
@@ -165,6 +166,8 @@ export function createInitialMatchState(
     durationMinutes,
     tick: 0,
     phase: 'kickoff',
+    contactSequence: 0,
+    contacts: [],
     phaseBeforePause: null,
     half: 1,
     clockSeconds: 0,
@@ -414,12 +417,34 @@ function applyAthleteMovement(
   }
 }
 
+function recordContact(
+  state: MatchEngineState,
+  kind: BallContactKind,
+  fraction: number,
+  athlete?: AthleteState,
+): void {
+  const { x, y, z } = state.ball;
+  const team = athlete?.team ?? null;
+  const controlled = team && state.athletes.find((player) => player.team === team && player.isControlled);
+  state.contacts.push({
+    sequence: ++state.contactSequence,
+    tick: state.tick,
+    fraction,
+    kind,
+    athleteId: athlete?.id ?? null,
+    team,
+    controlledAthleteId: controlled ? controlled.id : null,
+    x, y, z,
+  });
+}
+
 function handleBallActions(
   state: MatchEngineState,
   owner: AthleteState,
   input: PlayerInput,
   inputs: AthleteInputs,
   fallbackAim?: { nx: number; ny: number },
+  contactFraction = 0,
 ): void {
   const aim = input.dx !== 0 || input.dy !== 0
     ? normalize(input.dx, input.dy)
@@ -445,6 +470,7 @@ function handleBallActions(
       };
       setControlledAthlete(state.athletes, owner.team, target.receiver.id);
     }
+    recordContact(state, 'pass', contactFraction, owner);
     kickerLockMap.set(state, { id: owner.id, timer: 0.22 });
     return;
   }
@@ -456,6 +482,7 @@ function handleBallActions(
     state.ball.vy = ny * LOB_SPEED_XY;
     state.ball.vz = LOB_SPEED_Z;
     state.ball.lastTouchTeam = owner.team;
+    recordContact(state, 'lob', contactFraction, owner);
     kickerLockMap.set(state, { id: owner.id, timer: 0.22 });
     return;
   }
@@ -468,6 +495,7 @@ function handleBallActions(
     state.ball.vy = ny * speed;
     state.ball.vz = Math.max(40, SHOT_MAX_Z * input.shootCharge);
     state.ball.lastTouchTeam = owner.team;
+    recordContact(state, 'shot', contactFraction, owner);
     kickerLockMap.set(state, { id: owner.id, timer: 0.22 });
   }
 }
@@ -517,6 +545,7 @@ function touchControlledBall(
   ball.vy = direction.ny * speed;
   ball.lastTouchTeam = owner.team;
   dribble.distanceSinceTouch = 0;
+  recordContact(state, 'control', 0, owner);
 }
 
 function handleOffBallInput(state: MatchEngineState, athlete: AthleteState, input: PlayerInput): void {
@@ -560,15 +589,16 @@ function receivingMovement(state: MatchEngineState, athlete: AthleteState, input
 function executeFirstTouch(
   state: MatchEngineState,
   flight: BallState['passFlight'],
-  winner: AthleteState,
+  contact: BallContact,
   inputs: AthleteInputs,
-): void {
+): boolean {
   const { ball } = state;
+  const winner = contact.athlete;
   const command = flight?.prepared;
   const reception = ball.reception;
   if (!flight || !command || flight.manualOverride || state.tick > command.expiresAtTick
     || winner.team !== flight.team || winner.id !== flight.receiverId
-    || ball.ownerId !== winner.id || !reception) return;
+    || ball.ownerId !== winner.id || !reception) return false;
 
   const passer = command.kind === 'pass' ? state.athletes.find(({ id }) => id === flight.passerId) : undefined;
   const returnAim = passer ? normalize(passer.x - ball.x, passer.y - ball.y) : undefined;
@@ -578,8 +608,9 @@ function executeFirstTouch(
     pass: command.kind === 'pass',
     shootCharge: command.kind === 'shot' ? command.charge : 0,
   });
-  handleBallActions(state, winner, action, inputs, returnAim);
+  handleBallActions(state, winner, action, inputs, returnAim, contact.fraction);
   ball.reception = { ...reception, firstTime: command.kind };
+  return true;
 }
 
 interface AthleteMotion {
@@ -713,7 +744,9 @@ function resolveBallContact(state: MatchEngineState, motions: AthleteMotion[], d
   }
   const flight = ball.passFlight;
   receiveBall(state, winner, flight?.manualOverride === true && winner.athlete.team === flight.team);
-  executeFirstTouch(state, flight, winner.athlete, inputs);
+  if (!executeFirstTouch(state, flight, winner, inputs)) {
+    recordContact(state, ball.ownerId === null ? 'deflect' : 'control', winner.fraction, winner.athlete);
+  }
   return true;
 }
 
@@ -765,10 +798,12 @@ function checkBoundaryAndGoals(state: MatchEngineState): void {
     delete ball.passFlight;
     ball.y = BALL_RADIUS;
     ball.vy = Math.abs(ball.vy) * SIDE_WALL_RESTITUTION;
+    recordContact(state, 'deflect', 1);
   } else if (ball.y + BALL_RADIUS > PITCH_HEIGHT) {
     delete ball.passFlight;
     ball.y = PITCH_HEIGHT - BALL_RADIUS;
     ball.vy = -Math.abs(ball.vy) * SIDE_WALL_RESTITUTION;
+    recordContact(state, 'deflect', 1);
   }
 
   // Linhas de fundo abertas (Gol, Escanteio ou Tiro de Meta)
@@ -819,6 +854,7 @@ export function stepMatch(
   dt: number,
 ): void {
   state.tick += 1;
+  state.contacts.length = 0;
 
   if (state.phase === 'finished' || state.phase === 'paused_disconnect') {
     return;
@@ -870,6 +906,7 @@ export function stepMatch(
       state.ball.vy = ny * (input.lob ? LOB_SPEED_XY : PASS_SPEED);
       state.ball.vz = input.lob ? LOB_SPEED_Z : 60;
       state.ball.lastTouchTeam = team;
+      if (kicker) recordContact(state, input.lob ? 'lob' : 'pass', 1, kicker);
       state.setPieceTeam = null;
       state.setPieceTimer = 0;
       state.phase = 'playing';

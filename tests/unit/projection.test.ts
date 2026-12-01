@@ -1,6 +1,59 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { interpolateBallPosition, PitchRenderer } from '../../src/game/PitchRenderer';
+import { createInitialMatchState, toMatchSnapshot } from '../../src/shared/engine/physics';
+import type { BallContactEvent } from '../../src/shared/types';
 import { getSceneDepth, PitchProjection } from '../../src/game/PitchProjection';
 import { GOAL_Y_MIN, GOAL_Y_MAX, PITCH_HEIGHT, PITCH_WIDTH } from '../../src/shared/constants';
+
+it('SIR-250: percorre o ponto de contato na interpolação de mundo', () => {
+  const state = createInitialMatchState('interpolacao', 'solo', 5);
+  state.tick = 20;
+  Object.assign(state.ball, { x: 100, y: 200, z: 0 });
+  const previous = toMatchSnapshot(state);
+  state.tick = 22;
+  Object.assign(state.ball, { x: 102, y: 204, z: 0 });
+  const current = toMatchSnapshot(state);
+  const event: BallContactEvent = {
+    sequence: 1, kind: 'shot', tick: 21, fraction: 0.5,
+    x: 110, y: 200, z: 2, team: 'blue', athleteId: 'blue_ATA', controlledAthleteId: 'blue_ATA',
+  };
+  expect(interpolateBallPosition(previous, current, [event], 20.5)).toEqual({ x: 110, y: 200, z: 2 });
+  expect(interpolateBallPosition(previous, current, [event], 21.25)).toEqual({ x: 106, y: 202, z: 1 });
+  expect(interpolateBallPosition(previous, current, [event], 22)).toEqual({ x: 102, y: 204, z: 0 });
+});
+
+it('SIR-250: reproduz dois contatos uma vez mesmo quando o Canvas renderiza o snapshot outra vez', () => {
+  const state = createInitialMatchState('contatos', 'solo', 5);
+  state.phase = 'playing';
+  const context = new Proxy({ canvas: { width: 1200, height: 700 } }, {
+    get: (target, key) => key === 'canvas' ? target.canvas : () => undefined,
+  });
+  const canvas = { width: 1200, height: 700, getContext: () => context } as unknown as HTMLCanvasElement;
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const renderer = new PitchRenderer(canvas, { draw: () => false });
+    const played: string[] = [];
+    const onContact = ({ kind }: BallContactEvent) => played.push(kind);
+    renderer.pushSnapshot(toMatchSnapshot(state));
+    state.tick = 2;
+    const snapshot = toMatchSnapshot(state);
+    const point = { x: 600, y: 350, z: 0, athleteId: 'blue_ATA', team: 'blue', controlledAthleteId: 'blue_ATA' } as const;
+    const events = [
+      { ...point, sequence: 1, kind: 'pass', tick: 1, fraction: 0.2 },
+      { ...point, sequence: 2, kind: 'control', tick: 2, fraction: 0.65 },
+    ] satisfies BallContactEvent[];
+    renderer.pushSnapshot(snapshot, events);
+    renderer.render(0, 'blue', onContact);
+    expect(played).toEqual([]);
+    clock.mockReturnValue(34);
+    renderer.render(0, 'blue', onContact);
+    renderer.pushSnapshot(snapshot, events);
+    renderer.render(0, 'blue', onContact);
+    expect(played).toEqual(['pass', 'control']);
+  } finally {
+    clock.mockRestore();
+  }
+});
 
 describe('projeção da câmera lateral', () => {
   it('mantém simetria e comprime o lado distante', () => {

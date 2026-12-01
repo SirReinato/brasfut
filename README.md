@@ -48,6 +48,8 @@ Na recepção da bola, deixe a direção neutra para amortecer ou pressione a di
 
 O cursor acompanha o receptor de um passe assistido. Durante a viagem da bola, use a direção para ajustar a recepção, `J/Z` para preparar um passe de primeira ou solte `K/X` para preparar um chute de primeira com a carga acumulada. Sem direção, o passe de primeira mira no passador. Use `Q/Tab` para cancelar o toque preparado e escolher outro atleta.
 
+O áudio acompanha os contatos confirmados da bola, inclusive no modo espectador. Clique ou pressione uma tecla na página para liberar o áudio no navegador.
+
 ## Deploy em `10.90.1.19:3055`
 
 O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`COOKIE_SECURE=false` no `.env` para HTTP LAN):

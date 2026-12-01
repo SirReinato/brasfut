@@ -6,7 +6,7 @@ import { SoundEffects } from '../../game/SoundEffects';
 import { useKeyboardControls } from '../../hooks/useKeyboardControls';
 import { useSocket } from '../../hooks/useSocket';
 import { PITCH_HEIGHT, PITCH_WIDTH } from '../../shared/constants';
-import type { MatchInput, MatchPhase, TeamSide } from '../../shared/types';
+import type { BallContactEvent, MatchInput, MatchPhase, TeamSide } from '../../shared/types';
 
 const ContainerCanvasStl = styled.div`
   display: flex;
@@ -109,7 +109,7 @@ export function MatchCanvas({
   isSpectator,
   isHost,
 }: MatchCanvasProps) {
-  const { connected, latestSnapshotsRef, sendMessage } = useSocket();
+  const { connected, latestSnapshotsRef, contactsByMatchRef, sendMessage } = useSocket();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const shootChargeRef = useRef(0);
   const soundRef = useRef<SoundEffects | null>(null);
@@ -126,9 +126,6 @@ export function MatchCanvas({
   const handleInputChange = useCallback(
     (input: MatchInput) => {
       soundRef.current?.unlock();
-      if (input.pass || input.lob || input.shootCharge > 0) {
-        soundRef.current?.playKick();
-      }
       sendMessage({ type: 'match:input', payload: { matchId, input } });
     },
     [matchId, sendMessage],
@@ -156,6 +153,10 @@ export function MatchCanvas({
 
     const renderer = new PitchRenderer(canvas, new AthleteSprites());
     soundRef.current = new SoundEffects();
+    const playContact = (event: BallContactEvent) => soundRef.current?.playContact(event.kind);
+    const unlockSound = () => soundRef.current?.unlock();
+    window.addEventListener('pointerdown', unlockSound);
+    window.addEventListener('keydown', unlockSound);
 
     let rafId = 0;
     let lastHudSync = 0;
@@ -164,7 +165,9 @@ export function MatchCanvas({
     const loop = (now: number) => {
       const snapshot = latestSnapshotsRef.current.get(matchId);
       if (snapshot) {
-        renderer.pushSnapshot(snapshot);
+        const contacts = contactsByMatchRef.current.get(matchId);
+        contactsByMatchRef.current.delete(matchId);
+        renderer.pushSnapshot(snapshot, contacts);
 
         const phaseChanged = snapshot.phase !== prevPhase;
         if (phaseChanged) {
@@ -206,13 +209,19 @@ export function MatchCanvas({
         }
       }
 
-      renderer.render(shootChargeRef.current, controlledTeam);
+      renderer.render(shootChargeRef.current, controlledTeam, playContact);
       rafId = requestAnimationFrame(loop);
     };
 
     rafId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafId);
-  }, [controlledTeam, latestSnapshotsRef, matchId]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('pointerdown', unlockSound);
+      window.removeEventListener('keydown', unlockSound);
+      soundRef.current?.dispose();
+      soundRef.current = null;
+    };
+  }, [controlledTeam, contactsByMatchRef, latestSnapshotsRef, matchId]);
 
   return (
     <ContainerCanvasStl>

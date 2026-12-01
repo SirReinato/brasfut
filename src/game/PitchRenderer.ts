@@ -1,5 +1,6 @@
 import {
   ATHLETE_RADIUS,
+  FIXED_DT,
   BALL_RADIUS,
   GOAL_HEIGHT_Z,
   GOAL_Y_MAX,
@@ -8,7 +9,7 @@ import {
   PITCH_WIDTH,
   TEAM_COLORS,
 } from '../shared/constants';
-import type { MatchSnapshot, TeamSide } from '../shared/types';
+import type { BallContactEvent, MatchSnapshot, TeamSide } from '../shared/types';
 import { getSceneDepth, PitchProjection } from './PitchProjection';
 import { type AthleteSprites, MAX_CONTINUOUS_STEP, updateAthleteStride, type AthleteStride } from './AthleteSprites';
 
@@ -19,17 +20,49 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function contactTime(event: BallContactEvent): number {
+  return event.tick - 1 + event.fraction;
+}
+
+export function interpolateBallPosition(
+  previous: MatchSnapshot,
+  current: MatchSnapshot,
+  events: BallContactEvent[],
+  tick: number,
+): Pick<MatchSnapshot['ball'], 'x' | 'y' | 'z'> {
+  let from: Pick<MatchSnapshot['ball'], 'x' | 'y' | 'z'> = previous.ball;
+  let to: typeof from = current.ball;
+  let start = previous.tick;
+  let end = current.tick;
+  for (const event of events) {
+    const time = contactTime(event);
+    if (time < start || time > end) continue;
+    if (time <= tick) {
+      from = event;
+      start = time;
+    } else {
+      to = event;
+      end = time;
+      break;
+    }
+  }
+  const amount = end === start ? 1 : Math.max(0, Math.min(1, (tick - start) / (end - start)));
+  return { x: lerp(from.x, to.x, amount), y: lerp(from.y, to.y, amount), z: lerp(from.z, to.z, amount) };
+}
+
 export class PitchRenderer {
   private ctx: CanvasRenderingContext2D;
   private prevSnapshot: MatchSnapshot | null = null;
   private currSnapshot: MatchSnapshot | null = null;
   private lastSnapshotTime = 0;
+  private contacts: BallContactEvent[] = [];
+  private lastPlayedContact = 0;
   private lastFrameTime = performance.now();
   private readonly projection: PitchProjection;
   private readonly goalLayers = this.goalFrameLayers();
   private readonly strides = new Map<string, AthleteStride>();
 
-  constructor(canvas: HTMLCanvasElement, private readonly sprites: AthleteSprites) {
+  constructor(canvas: HTMLCanvasElement, private readonly sprites: Pick<AthleteSprites, 'draw'>) {
     const context = canvas.getContext('2d');
     if (!context) {
       throw new Error('Canvas 2D context unavailable');
@@ -38,20 +71,30 @@ export class PitchRenderer {
     this.projection = new PitchProjection(canvas.width, canvas.height);
   }
 
-  pushSnapshot(snapshot: MatchSnapshot): void {
+  pushSnapshot(snapshot: MatchSnapshot, contacts: BallContactEvent[] = []): void {
     if (this.currSnapshot && this.currSnapshot.tick === snapshot.tick) {
       return;
     }
     if (this.currSnapshot && snapshot.tick < this.currSnapshot.tick) {
       this.strides.clear();
+      this.contacts = [];
+      this.lastPlayedContact = 0;
       this.currSnapshot = null;
     }
     this.prevSnapshot = this.currSnapshot;
     this.currSnapshot = snapshot;
+    const lowerTick = this.prevSnapshot?.tick ?? snapshot.tick - 2;
+    this.contacts = this.contacts.filter((event) => event.sequence > this.lastPlayedContact || contactTime(event) >= lowerTick);
+    const lastIncoming = this.contacts.at(-1)?.sequence ?? this.lastPlayedContact;
+    this.contacts.push(...contacts.filter((event) => event.sequence > lastIncoming && contactTime(event) >= lowerTick - 4));
     this.lastSnapshotTime = performance.now();
   }
 
-  render(localShootCharge = 0, controlledTeam?: TeamSide | null): void {
+  render(
+    localShootCharge = 0,
+    controlledTeam?: TeamSide | null,
+    onContact?: (event: BallContactEvent) => void,
+  ): void {
     const ctx = this.ctx;
     const now = performance.now();
     const frameMs = now - this.lastFrameTime;
@@ -68,10 +111,28 @@ export class PitchRenderer {
     }
 
     const prev = this.prevSnapshot ?? snap;
-    const alpha = Math.max(0, Math.min(1, (now - this.lastSnapshotTime) / (1000 / 30)));
-    const bx = lerp(prev.ball.x, snap.ball.x, alpha);
-    const by = lerp(prev.ball.y, snap.ball.y, alpha);
-    const bz = lerp(prev.ball.z, snap.ball.z, alpha);
+    const intervalMs = Math.max(1, snap.tick - prev.tick) * FIXED_DT * 1000;
+    const alpha = Math.max(0, Math.min(1, (now - this.lastSnapshotTime) / intervalMs));
+    const tick = lerp(prev.tick, snap.tick, alpha);
+    const { x: bx, y: by, z: bz } = interpolateBallPosition(prev, snap, this.contacts, tick);
+    const controlByTeam: Partial<Record<TeamSide, string | null>> = {};
+    for (const event of this.contacts) {
+      const time = contactTime(event);
+      if (time > tick) break;
+      if (event.sequence > this.lastPlayedContact) {
+        this.lastPlayedContact = event.sequence;
+        onContact?.(event);
+      }
+    }
+    if (tick < snap.tick) {
+      for (const event of this.contacts) {
+        if (contactTime(event) < prev.tick || !event.team) continue;
+        if (!(event.team in controlByTeam)) {
+          controlByTeam[event.team] = prev.athletes.find((athlete) => athlete.team === event.team && athlete.isControlled)?.id ?? null;
+        }
+        if (contactTime(event) <= tick) controlByTeam[event.team] = event.controlledAthleteId;
+      }
+    }
     this.projection.follow(bx, frameMs);
     this.drawPitch();
     // Candidato de troca de jogador quando o time controlado está sem a bola
@@ -124,7 +185,9 @@ export class PitchRenderer {
     for (const layer of layers) layer.paint();
 
     for (const { athlete, foot } of athletes) {
-      if (athlete.isControlled && (!controlledTeam || athlete.team === controlledTeam)) {
+      const contactControl = controlByTeam[athlete.team];
+      const active = contactControl === undefined ? athlete.isControlled : contactControl === athlete.id;
+      if (active && (!controlledTeam || athlete.team === controlledTeam)) {
         const charge = controlledTeam === athlete.team ? localShootCharge : 0;
         this.drawActiveIndicator(foot, athlete.stamina, charge);
       }

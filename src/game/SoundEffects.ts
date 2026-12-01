@@ -1,3 +1,13 @@
+import type { BallContactKind } from '../shared/types';
+
+const CONTACT_SOUND: Record<BallContactKind, { pitch: number; volume: number }> = {
+  pass: { pitch: 160, volume: 0.12 },
+  shot: { pitch: 125, volume: 0.18 },
+  lob: { pitch: 185, volume: 0.13 },
+  control: { pitch: 210, volume: 0.08 },
+  deflect: { pitch: 105, volume: 0.1 },
+};
+
 export class SoundEffects {
   private ctx: AudioContext | null = null;
 
@@ -18,6 +28,11 @@ export class SoundEffects {
     this.ensureContext();
   }
 
+  dispose(): void {
+    if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close();
+    this.ctx = null;
+  }
+
   playWhistle(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -35,16 +50,17 @@ export class SoundEffects {
     osc.stop(now + 0.26);
   }
 
-  playKick(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+  playContact(kind: BallContactKind): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const { pitch, volume } = CONTACT_SOUND[kind];
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.setValueAtTime(pitch, now);
     osc.frequency.exponentialRampToValueAtTime(55, now + 0.08);
-    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.setValueAtTime(volume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     osc.connect(gain);
     gain.connect(ctx.destination);

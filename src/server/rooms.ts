@@ -29,6 +29,7 @@ import {
 import type {
   AllowedDuration,
   ClientToServerMessage,
+  BallContactEvent,
   MatchEngineState,
   MatchInput,
   MatchMode,
@@ -67,6 +68,7 @@ interface ActiveMatchInstance {
   whiteDisplayName: string;
   engine: MatchEngineState;
   inputsByUserId: Map<number, MatchInputBuffer>;
+  pendingContacts?: BallContactEvent[];
   persisted: boolean;
 }
 
@@ -701,6 +703,9 @@ export class RoomManager {
         const phase = match.engine.phase;
         const inputs = this.buildMatchInputs(match);
         stepMatch(match.engine, inputs, FIXED_DT);
+        if (match.engine.contacts.length > 0) {
+          (match.pendingContacts ??= []).push(...match.engine.contacts);
+        }
         if (match.engine.phase === 'paused_dead_ball') {
           match.inputsByUserId.clear();
         } else if (phase !== match.engine.phase) {
@@ -860,9 +865,11 @@ export class RoomManager {
 
   private broadcastSnapshot(room: InternalRoom, match: ActiveMatchInstance): void {
     const snapshot = toMatchSnapshot(match.engine);
+    const contacts = match.pendingContacts;
+    delete match.pendingContacts;
     const msg: ServerToClientMessage = {
       type: 'match:snapshot',
-      payload: { matchId: match.matchId, snapshot },
+      payload: { matchId: match.matchId, snapshot, contacts },
     };
 
     for (const p of room.participants) {

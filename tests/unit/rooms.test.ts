@@ -97,6 +97,78 @@ describe('RoomManager (Salas LAN, Solo via WS, Campeonato Paralelo e Desconexão
   });
 });
 
+describe('SIR-250: contatos confirmados', () => {
+  it.each(['solo', 'lan'] as const)('entrega os contatos entre snapshots em ordem uma vez (%s)', (mode) => {
+    vi.useFakeTimers();
+    vi.stubEnv('INITIAL_ADMIN_USER', 'admin');
+    vi.stubEnv('INITIAL_ADMIN_PASS', 'admin123');
+    const manager = new RoomManager();
+    try {
+      initDb(':memory:');
+      const sockets = Array.from({ length: mode === 'solo' ? 1 : 3 }, (_, index) => ({
+        ...createMockSocket(),
+        user: makeUser(index + 10, 'Jogador de teste'),
+      }));
+      for (const socket of sockets) manager.handleConnection(socket.ws, socket.user);
+      const host = sockets[0];
+      manager.handleMessage(host.user.id, {
+        type: 'room:create', payload: { name: 'Contatos', durationMinutes: 5, solo: mode === 'solo', team: 'blue' },
+      });
+      const roomCode = host.messages.find((message) => message.type === 'room:state')?.payload.roomCode;
+      if (!roomCode) throw new Error('Sala indisponível');
+      for (const socket of sockets.slice(1)) {
+        manager.handleMessage(socket.user.id, { type: 'room:join', payload: { roomCode } });
+      }
+      if (mode === 'lan') manager.handleMessage(host.user.id, { type: 'room:start' });
+      const room = manager.getRoomStateForTest(roomCode);
+      const match = room?.activeMatches[0];
+      if (!match?.blueUserId) throw new Error('Partida indisponível');
+      const engine = manager['rooms'].get(roomCode)?.activeMatches.get(match.matchId)?.engine;
+      if (!engine) throw new Error('Motor indisponível');
+      for (const { user } of sockets) {
+        if (user.id !== match.blueUserId && user.id !== match.whiteUserId) {
+          manager.handleMessage(user.id, { type: 'room:spectate', payload: { matchId: match.matchId } });
+        }
+      }
+      const snapshots = (socket: typeof host) => socket.messages
+        .filter((msg) => msg.type === 'match:snapshot' && msg.payload.matchId === match.matchId)
+        .map((msg) => msg.type === 'match:snapshot' ? msg.payload : undefined);
+      const send = (input: Partial<MatchInput>) => manager.handleMessage(match.blueUserId!, {
+        type: 'match:input', payload: { matchId: match.matchId, input: clampInput(input) },
+      });
+      const step = () => vi.advanceTimersToNextTimer();
+
+      engine.phase = 'playing';
+      Object.assign(engine.ball, { x: 600, y: 60, ownerId: null });
+      manager.startLoop();
+      send({ shootCharge: 1 });
+      step();
+      step();
+      expect(snapshots(host).at(-1)?.contacts ?? []).toEqual([]);
+
+      Object.assign(engine.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 400, y: 350, vx: 0, vy: 0 });
+      Object.assign(engine.athletes.find(({ id }) => id === 'blue_ALA_N')!, { x: 432, y: 350, vx: 0, vy: 0 });
+      Object.assign(engine.ball, { x: 400, y: 350, ownerId: 'blue_ATA' });
+      send({ pass: true });
+      step();
+      step();
+      const events = snapshots(host).at(-1)?.contacts;
+      expect(events?.map(({ sequence, kind, athleteId }) => ({ sequence, kind, athleteId }))).toEqual([
+        { sequence: 1, kind: 'pass', athleteId: 'blue_ATA' },
+        { sequence: 2, kind: 'control', athleteId: 'blue_ALA_N' },
+      ]);
+      for (const socket of sockets) expect(snapshots(socket).at(-1)?.contacts).toEqual(events);
+      step();
+      step();
+      for (const socket of sockets) expect(snapshots(socket).at(-1)?.contacts ?? []).toEqual([]);
+    } finally {
+      manager.stopLoop();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe('SIR-248: passe e chute de primeira', () => {
   it.each(['pass', 'shot', 'intercepted', 'manual', 'blur'] as const)('resolve o comando preparado na sala (%s)', (scenario) => {
     vi.useFakeTimers();
