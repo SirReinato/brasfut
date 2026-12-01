@@ -9,8 +9,11 @@ import {
   TEAM_COLORS,
 } from '../shared/constants';
 import type { MatchSnapshot, TeamSide } from '../shared/types';
-import { PitchProjection } from './PitchProjection';
-import { AthleteSprites, MAX_CONTINUOUS_STEP, updateAthleteStride, type AthleteStride } from './AthleteSprites';
+import { getSceneDepth, PitchProjection } from './PitchProjection';
+import { type AthleteSprites, MAX_CONTINUOUS_STEP, updateAthleteStride, type AthleteStride } from './AthleteSprites';
+
+type ScreenPoint = ReturnType<PitchProjection['project']>;
+type SceneLayer = { depth: number; paint: () => void };
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -23,10 +26,10 @@ export class PitchRenderer {
   private lastSnapshotTime = 0;
   private lastFrameTime = performance.now();
   private readonly projection: PitchProjection;
-  private readonly sprites = new AthleteSprites();
+  private readonly goalLayers = this.goalFrameLayers();
   private readonly strides = new Map<string, AthleteStride>();
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, private readonly sprites: AthleteSprites) {
     const context = canvas.getContext('2d');
     if (!context) {
       throw new Error('Canvas 2D context unavailable');
@@ -59,6 +62,7 @@ export class PitchRenderer {
     const snap = this.currSnapshot;
     if (!snap) {
       this.drawPitch();
+      for (const layer of this.goalLayers) layer.paint();
       this.drawCenterBanner('Aguardando partida...');
       return;
     }
@@ -70,12 +74,6 @@ export class PitchRenderer {
     const bz = lerp(prev.ball.z, snap.ball.z, alpha);
     this.projection.follow(bx, frameMs);
     this.drawPitch();
-    const shadow = this.projection.project(bx, by);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(shadow.x, shadow.y, BALL_RADIUS * shadow.scale, BALL_RADIUS * shadow.scale * 0.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
     // Candidato de troca de jogador quando o time controlado está sem a bola
     let switchCandidateId: string | null = null;
     if (controlledTeam) {
@@ -97,98 +95,40 @@ export class PitchRenderer {
       }
     }
 
-    // Ordena atletas por eixo Y para profundidade 2.5D
-    const sortedAthletes = [...snap.athletes].sort((a, b) => a.y - b.y);
-    for (const athlete of sortedAthletes) {
-      const prevA = prev.athletes.find((p) => p.id === athlete.id) ?? athlete;
-      const displacement = Math.hypot(athlete.x - prevA.x, athlete.y - prevA.y);
+    const athletes = snap.athletes.map(athlete => {
+      const previous = prev.athletes.find(candidate => candidate.id === athlete.id) ?? athlete;
+      const displacement = Math.hypot(athlete.x - previous.x, athlete.y - previous.y);
       const continuous = displacement <= MAX_CONTINUOUS_STEP;
-      const worldX = continuous ? lerp(prevA.x, athlete.x, alpha) : athlete.x;
-      const worldY = continuous ? lerp(prevA.y, athlete.y, alpha) : athlete.y;
+      const worldX = continuous ? lerp(previous.x, athlete.x, alpha) : athlete.x;
+      const worldY = continuous ? lerp(previous.y, athlete.y, alpha) : athlete.y;
       const moving = continuous && snap.phase === 'playing' && displacement > 0.25;
       const stride = updateAthleteStride(this.strides.get(athlete.id), worldX, worldY, moving);
       this.strides.set(athlete.id, stride);
-      const { x, y, scale } = this.projection.project(worldX, worldY);
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(scale, scale);
+      return { athlete, worldY, foot: this.projection.project(worldX, worldY), frame: stride.frame };
+    });
 
-      // Sombra elíptica no chão
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-      ctx.beginPath();
-      ctx.ellipse(0, ATHLETE_RADIUS * 0.65, ATHLETE_RADIUS * 0.9, ATHLETE_RADIUS * 0.45, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Anel de auxílio para troca de jogador sem a bola
-      if (athlete.id === switchCandidateId) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.arc(0, 0, ATHLETE_RADIUS + 5, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Anel de cursor ativo
-      if (athlete.isControlled && (!controlledTeam || athlete.team === controlledTeam)) {
-        ctx.strokeStyle = '#ffd60a';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, ATHLETE_RADIUS + 4, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      const spriteDrawn = this.sprites.draw(ctx, athlete.team, athlete.dirX, athlete.dirY, stride.frame);
-      if (!spriteDrawn) {
-        // Corpo do atleta
-        const fill = TEAM_COLORS[athlete.team];
-        const trim = athlete.team === 'blue' ? '#f8f9fa' : '#0b2545';
-        ctx.fillStyle = fill;
-        ctx.strokeStyle = trim;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, ATHLETE_RADIUS, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        // Indicador de direção
-        ctx.fillStyle = trim;
-        ctx.beginPath();
-        ctx.arc(athlete.dirX * 8, athlete.dirY * 8, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Barra de fôlego no atleta controlado
-      if (athlete.isControlled && (!controlledTeam || athlete.team === controlledTeam)) {
-        const barW = 30;
-        const barH = 4;
-        const bx = -barW / 2;
-        const by = ATHLETE_RADIUS + 6;
-        ctx.fillStyle = 'rgba(0,0,0,0.5)';
-        ctx.fillRect(bx, by, barW, barH);
-        ctx.fillStyle = athlete.stamina > 30 ? '#3fb950' : '#f85149';
-        ctx.fillRect(bx, by, (barW * athlete.stamina) / 100, barH);
-
-        if (localShootCharge > 0) {
-          ctx.fillStyle = 'rgba(0,0,0,0.6)';
-          const chargeY = spriteDrawn ? -47 : -ATHLETE_RADIUS - 12;
-          ctx.fillRect(bx, chargeY, barW, 5);
-          ctx.fillStyle = localShootCharge > 0.75 ? '#da3633' : '#ffd60a';
-          ctx.fillRect(bx, chargeY, barW * localShootCharge, 5);
-        }
-      }
-      ctx.restore();
+    const ballGround = this.projection.project(bx, by);
+    this.drawShadow(ballGround, BALL_RADIUS, BALL_RADIUS * 0.5);
+    for (const { athlete, foot } of athletes) {
+      this.drawShadow(foot, ATHLETE_RADIUS * 0.83, ATHLETE_RADIUS * 0.35);
+      if (athlete.id === switchCandidateId) this.drawSwitchMarker(foot);
     }
 
     const ball = this.projection.project(bx, by, bz);
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#111111';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(ball.x, ball.y, Math.max(5, BALL_RADIUS * ball.scale), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    const layers = [...this.goalLayers];
+    layers.push({ depth: getSceneDepth(by, bz), paint: () => this.drawBall(ball) });
+    for (const { athlete, worldY, foot, frame } of athletes) {
+      layers.push({ depth: getSceneDepth(worldY), paint: () => this.drawAthlete(athlete, foot, frame) });
+    }
+    layers.sort((a, b) => a.depth - b.depth);
+    for (const layer of layers) layer.paint();
+
+    for (const { athlete, foot } of athletes) {
+      if (athlete.isControlled && (!controlledTeam || athlete.team === controlledTeam)) {
+        const charge = controlledTeam === athlete.team ? localShootCharge : 0;
+        this.drawActiveIndicator(foot, athlete.stamina, charge);
+      }
+    }
 
     // Overlays de estado
     if (snap.phase === 'goal_celebration') {
@@ -206,6 +146,121 @@ export class PitchRenderer {
     } else if (snap.phase === 'finished') {
       this.drawCenterBanner('FIM DE JOGO');
     }
+  }
+
+  private drawShadow(ground: ScreenPoint, width: number, height: number): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(ground.x, ground.y, width * ground.scale, height * ground.scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawSwitchMarker(foot: ScreenPoint): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.strokeStyle = '#6decff';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.ellipse(foot.x, foot.y, 20 * foot.scale, 8 * foot.scale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawAthlete(athlete: MatchSnapshot['athletes'][number], foot: ScreenPoint, frame: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(foot.x, foot.y);
+    ctx.scale(foot.scale, foot.scale);
+    if (!this.sprites.draw(ctx, athlete.team, athlete.dirX, athlete.dirY, frame)) {
+      // Mantém time e direção legíveis enquanto o atlas carrega ou se ficar indisponível.
+      const trim = athlete.team === 'blue' ? '#f8f9fa' : '#0b2545';
+      ctx.fillStyle = TEAM_COLORS[athlete.team];
+      ctx.strokeStyle = trim;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, ATHLETE_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = trim;
+      ctx.beginPath();
+      ctx.arc(athlete.dirX * 8, athlete.dirY * 8, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawBall(ball: ScreenPoint): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#18231e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, Math.max(5, BALL_RADIUS * ball.scale), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  private drawActiveIndicator(foot: ScreenPoint, stamina: number, charge: number): void {
+    const ctx = this.ctx;
+    const top = charge > 0 ? 63 : 56;
+    ctx.save();
+    ctx.translate(foot.x, Math.max(foot.y, top * foot.scale + 3));
+    ctx.scale(foot.scale, foot.scale);
+    ctx.fillStyle = '#ffdf63';
+    ctx.strokeStyle = '#192822';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(-6, -48);
+    ctx.lineTo(6, -48);
+    ctx.lineTo(0, -42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    this.drawIndicatorBar(-56, stamina / 100, stamina > 30 ? '#70e47e' : '#ff856b');
+    if (charge > 0) this.drawIndicatorBar(-63, charge, charge > 0.75 ? '#ff856b' : '#ffdf63');
+    ctx.restore();
+  }
+
+  private drawIndicatorBar(y: number, fill: number, color: string): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#192822';
+    ctx.fillRect(-14, y, 28, 5);
+    ctx.fillStyle = color;
+    ctx.fillRect(-13, y + 1, 26 * fill, 3);
+  }
+
+  private goalFrameLayers(): SceneLayer[] {
+    const layers: SceneLayer[] = [];
+    for (const x of [0, PITCH_WIDTH]) {
+      // Segmentos curtos mantêm a travessa na profundidade certa em toda a boca do gol.
+      for (let y = GOAL_Y_MIN; y < GOAL_Y_MAX; y += 16) {
+        const endY = Math.min(GOAL_Y_MAX, y + 16);
+        layers.push({
+          depth: getSceneDepth((y + endY) / 2, GOAL_HEIGHT_Z),
+          paint: () => this.drawGoalFrameLine([[x, y, GOAL_HEIGHT_Z], [x, endY, GOAL_HEIGHT_Z]]),
+        });
+      }
+      for (const y of [GOAL_Y_MIN, GOAL_Y_MAX]) {
+        for (let z = 0; z < GOAL_HEIGHT_Z; z += 9) {
+          const endZ = Math.min(GOAL_HEIGHT_Z, z + 9);
+          layers.push({
+            depth: getSceneDepth(y, (z + endZ) / 2),
+            paint: () => this.drawGoalFrameLine([[x, y, z], [x, y, endZ]]),
+          });
+        }
+      }
+    }
+    return layers;
+  }
+
+  private drawGoalFrameLine(points: Array<[number, number, number]>): void {
+    this.ctx.save();
+    this.ctx.lineWidth = 3.5;
+    this.ctx.lineCap = 'round';
+    this.drawPath(points, '#f5fff7');
+    this.ctx.restore();
   }
 
   private drawPitch(): void {
@@ -240,9 +295,6 @@ export class PitchRenderer {
       for (let z = 0; z <= GOAL_HEIGHT_Z; z += 9) {
         this.drawPath([[back, GOAL_Y_MIN, z], [back, GOAL_Y_MAX, z]], net);
       }
-      ctx.lineWidth = 3.5;
-      this.drawPath([[end, GOAL_Y_MIN], [end, GOAL_Y_MIN, GOAL_HEIGHT_Z],
-        [end, GOAL_Y_MAX, GOAL_HEIGHT_Z], [end, GOAL_Y_MAX]], '#ffffff');
       ctx.lineWidth = 2.5;
     }
 

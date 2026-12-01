@@ -51,3 +51,5 @@ docker compose up -d --build
 A câmera lateral acompanha a posição da bola no gramado. O enquadramento cobre 75% da largura do campo na lateral mais próxima, com uma zona morta que evita deslocamentos a cada toque. As teclas de movimento seguem os eixos da tela quando os times trocam de lado.
 
 Os atletas usam o atlas original em `public/art/athletes.png`. O Vite inclui o PNG no build e a imagem Docker inclui `public/` na etapa de compilação.
+
+O triângulo amarelo identifica o atleta ativo. O anel tracejado indica o candidato a Q/Tab quando o time está sem a bola. Acima do atleta ativo ficam o fôlego e, ao segurar K/X, a carga de chute.

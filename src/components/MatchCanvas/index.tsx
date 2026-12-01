@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
 import { PitchRenderer } from '../../game/PitchRenderer';
+import { AthleteSprites } from '../../game/AthleteSprites';
 import { SoundEffects } from '../../game/SoundEffects';
 import { useKeyboardControls } from '../../hooks/useKeyboardControls';
 import { useSocket } from '../../hooks/useSocket';
@@ -152,7 +153,7 @@ export function MatchCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const renderer = new PitchRenderer(canvas);
+    const renderer = new PitchRenderer(canvas, new AthleteSprites());
     soundRef.current = new SoundEffects();
 
     let rafId = 0;

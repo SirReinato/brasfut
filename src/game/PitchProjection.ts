@@ -10,6 +10,11 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/** Profundidade aproximada na direção da câmera lateral. Valores maiores ficam à frente. */
+export function getSceneDepth(y: number, z = 0): number {
+  return y + z * 0.7;
+}
+
 export class PitchProjection {
   private center = PITCH_WIDTH / 2;
   private following = false;

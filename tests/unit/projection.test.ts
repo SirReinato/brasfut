@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PitchProjection } from '../../src/game/PitchProjection';
+import { getSceneDepth, PitchProjection } from '../../src/game/PitchProjection';
 import { GOAL_Y_MIN, GOAL_Y_MAX, PITCH_HEIGHT, PITCH_WIDTH } from '../../src/shared/constants';
 
 describe('projeção da câmera lateral', () => {
@@ -50,5 +50,19 @@ describe('projeção da câmera lateral', () => {
       expect(point.y).toBeGreaterThanOrEqual(0);
       expect(point.y).toBeLessThanOrEqual(700);
     }
+  });
+});
+
+describe('profundidade da cena', () => {
+  it('oculta um passe atrás do atleta e mostra o lançamento acima dele', () => {
+    const feet = getSceneDepth(350);
+    expect(getSceneDepth(320, 0)).toBeLessThan(feet);
+    expect(getSceneDepth(320, 80)).toBeGreaterThan(feet);
+  });
+
+  it('mantém a bola na boca do gol entre o poste distante e o poste próximo', () => {
+    const ball = getSceneDepth(350, 10);
+    expect(getSceneDepth(GOAL_Y_MIN, 20)).toBeLessThan(ball);
+    expect(getSceneDepth(GOAL_Y_MAX, 20)).toBeGreaterThan(ball);
   });
 });

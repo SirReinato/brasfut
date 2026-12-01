@@ -224,7 +224,7 @@ brasFut/
     ├── game/                                     # Motor Canvas 2D + Web Audio (ISENTO de styled-components)
     │   ├── AthleteSprites.ts                     # Atlas, oito direções e passada por distância
     │   ├── PitchProjection.ts                    # Projeção lateral e câmera móvel de 75%
-    │   ├── PitchRenderer.ts                      # Campo, traves, atletas, bola e sombras em perspectiva
+    │   ├── PitchRenderer.ts                      # Cena em camadas, oclusão, traves e indicadores
     │   └── SoundEffects.ts                       # Síntese de áudio arcade (Web Audio API)
     ├── shared/                                   # Código puro compartilhado (Client + Server + Vitest)
     │   ├── constants.ts                          # Campo 1200x700, times Azul Escuro e Branco, física
@@ -337,3 +337,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-237:** Protótipo local das câmeras fixa e móvel, com animação sincronizada e duas capturas. Câmera B aprovada por Renato. |
 | 2026-12-01 | Agente IA | **SIR-238:** Câmera lateral móvel de 75% da largura na lateral próxima, com zona morta, amortecimento e limites. Projeção compartilhada por marcações, traves, atletas, bola e sombras no Canvas. Testes de projeção em 	ests/unit/projection.test.ts. |
 | 2026-12-01 | Agente IA | **SIR-239:** Atlas original em `public/art/athletes.png` com cinco vistas-base por uniforme, espelhamento para oito direções, pose parada e quatro quadros de corrida por vista. `AthleteSprites.ts` seleciona a pose pela direção do snapshot e pela distância interpolada, com pivô nos pés. O build Docker copia `public/`. Vitest cobre direções, passada e reposicionamento. |
+| 2026-12-01 | Agente IA | **SIR-240:** Composição do Canvas com sombras e candidato de Q/Tab no gramado, atletas ordenados pelos pés interpolados e bola aérea ordenada por posição e altura. Rede ao fundo e segmentos de postes/travessa na cena. Cursor, fôlego e carga sobre o atleta. MatchCanvas inicializa o atlas compartilhado e o renderizador usa representação alternativa em caso de falha. |
