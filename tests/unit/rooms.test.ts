@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
 import { createUserRecord, initDb } from '../../src/server/db.js';
 import { RoomManager } from '../../src/server/rooms.js';
+import { clampInput } from '../../src/shared/engine/physics.js';
 import type { ServerToClientMessage, UserPublic } from '../../src/shared/types.js';
 
 function createMockSocket(): { ws: WebSocket; messages: ServerToClientMessage[] } {
@@ -92,5 +93,69 @@ describe('RoomManager (Salas LAN, Solo via WS, Campeonato Paralelo e Desconexão
     const finishedFixture = afterWo?.fixtures.find((f) => f.matchId === pausedMatch!.matchId);
     expect(finishedFixture?.status).toBe('finished');
     expect(finishedFixture?.isForfeit).toBe(true);
+  });
+});
+
+
+describe('SIR-242: referência de input entre ticks', () => {
+  it('compara repetições de um toque curto com um passe que chega ao próximo tick', () => {
+    vi.useFakeTimers();
+    vi.stubEnv('INITIAL_ADMIN_USER', 'admin');
+    vi.stubEnv('INITIAL_ADMIN_PASS', 'admin123');
+    try {
+      initDb(':memory:');
+      function replay(releaseBeforeTick: boolean) {
+        const rm = new RoomManager();
+        const { ws, messages } = createMockSocket();
+        const user = makeUser(10, 'Referência');
+        rm.handleConnection(ws, user);
+        rm.handleMessage(user.id, {
+          type: 'room:create',
+          payload: { name: 'Referência', durationMinutes: 5, solo: true, team: 'blue' },
+        });
+        const room = messages.find((message) => message.type === 'room:state');
+        const matchId = room?.payload.activeMatches[0].matchId;
+        if (!matchId) throw new Error('Partida de referência não foi criada');
+
+        const latestSnapshot = () => messages.slice().reverse().find((message) => message.type === 'match:snapshot')?.payload.snapshot;
+        const sendPass = (pass: boolean) => rm.handleMessage(user.id, {
+          type: 'match:input',
+          payload: { matchId, input: clampInput({ pass }) },
+        });
+        rm.startLoop();
+        try {
+          for (let tick = 0; tick < 36; tick++) vi.advanceTimersToNextTimer();
+          const before = latestSnapshot();
+          expect(before?.phase).toBe('playing');
+          expect(before?.ball.ownerId).toBeNull();
+          sendPass(true);
+          if (releaseBeforeTick) sendPass(false);
+          vi.advanceTimersToNextTimer();
+          vi.advanceTimersToNextTimer();
+          if (!releaseBeforeTick) sendPass(false);
+          const after = latestSnapshot();
+          expect(after?.tick).toBe((before?.tick ?? 0) + 2);
+          return [before, after].map((snapshot) => ({
+            tick: snapshot?.tick,
+            active: snapshot?.athletes.find((a) => a.team === 'blue' && a.isControlled)?.id,
+          }));
+        } finally {
+          rm.stopLoop();
+        }
+      }
+
+      const tap = replay(true);
+      const held = replay(false);
+      expect(replay(true)).toEqual(tap);
+      expect(replay(false)).toEqual(held);
+      expect(held[1].active).toBeDefined();
+      expect(held[1].active).not.toBe(held[0].active);
+      if (process.env.BRASFUT_GAMEPLAY_BASELINE === '1') {
+        console.log('SIR-242 ' + JSON.stringify({ tap, held }));
+      }
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
   });
 });

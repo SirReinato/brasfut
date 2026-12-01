@@ -125,6 +125,25 @@ Na repetição em 720p, mantendo os demais clientes conectados com o desenho do 
 
 ---
 
+
+## Referência de jogabilidade da v1.1.0
+
+A SIR-242 mediu o motor da tag `v1.1.0` (`09bee305f0824e938976a4d13287a9c7821107c7`). Os lances de `tests/unit/engine.test.ts` usam `FIXED_DT = 1/60 s`, posições de mundo e comandos por atleta, com 90 ticks por execução. O espelhamento aplica `x → 1200 - x`, inverte `dx` e troca o lado de ataque. Cada execução é repetida e comparada quadro a quadro. O teste em `tests/unit/rooms.test.ts` envia mensagens de input ao RoomManager e observa snapshots a 30 Hz em relógio simulado.
+
+| Lance | Referência medida nos dois lados |
+| --- | --- |
+| Passe ao pé | Comando e saída no tick 1. Ala ganha posse e cursor no tick 7. |
+| Ala em sprint transversal | Passe sai no tick 1. O ala não recebe e o atacante adversário ganha posse no tick 35. |
+| Tabela A–B–A | Passe no tick 1, comando antecipado no 5 troca o cursor, recepção no 7, novo comando e devolução no 8, volta ao atacante no 14. |
+| Giro de 90° com posse | O comando no tick 7 troca a velocidade de 307,0 unidades/s no eixo X para −307,0 no eixo Y em um tick. A bola muda cerca de 34,9 unidades entre os ticks 6 e 7. |
+| Disputa simultânea | Ala azul ganha a posse no tick 7. Com a ordem de atletas invertida, o defensor branco ganha a mesma disputa no tick 7. |
+| Lançamento | Saída no tick 1, pico de 61,8 unidades de altura e domínio do ala na descida no tick 40, a 19,3 unidades de altura. |
+| Toque entre ticks | Entre snapshots 36 e 38, pressionar e soltar J/Z antes do tick 37 mantém o atacante ativo. Pressionar até passar pelo tick 37 seleciona o ala, pois a bola estava livre. |
+
+Para imprimir as medições em JSON por lance, definir `BRASFUT_GAMEPLAY_BASELINE=1` e rodar `npm run test:unit -- tests/unit/engine.test.ts tests/unit/rooms.test.ts -t SIR-242`. O roteiro e os registros locais ficam em `00-anything/04 - plano de jogabilidade 2026-12-01/`. Os números medem a simulação e a entrega de input ao RoomManager. A avaliação de fluidez em partida fica para a SIR-251.
+
+---
+
 ## 2. Stack técnica
 
 | Camada | Tecnologia | Observações |
@@ -353,3 +372,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-240:** Composição do Canvas com sombras e candidato de Q/Tab no gramado, atletas ordenados pelos pés interpolados e bola aérea ordenada por posição e altura. Rede ao fundo e segmentos de postes/travessa na cena. Cursor, fôlego e carga sobre o atleta. MatchCanvas inicializa o atlas compartilhado e o renderizador usa representação alternativa em caso de falha. |
 | 2026-12-01 | Agente IA | **SIR-241:** Medições e capturas de Solo, LAN e espectador em 720p e 1080p. Vitest cobre redimensionamento e Playwright cobre Q/Tab, carga de chute e fallback do atlas a 390 px. |
 | 2026-12-01 | Agente IA | **SIR-252 (v1.1.0):** Câmera móvel, atlas dos atletas, oclusão e indicadores reunidos na tag de entrega. A versão da interface, da API e do WebSocket vem do package.json. Deploy LAN via Docker Compose a partir da tag. |
+| 2026-12-01 | Agente IA | **SIR-242:** Referência da v1.1.0 com seis lances espelhados e teste de input entre ticks. Resultados registrados na seção de jogabilidade e roteiro local em 00-anything. |

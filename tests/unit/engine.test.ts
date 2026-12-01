@@ -11,10 +11,13 @@ import { computeAiInputs } from '../../src/shared/engine/ai.js';
 import {
   clampInput,
   createInitialMatchState,
+  resetPositionsForKickoff,
   stepMatch,
   togglePauseRequest,
 } from '../../src/shared/engine/physics.js';
 import { evaluateHistoricTags } from '../../src/shared/historicTags.js';
+
+import type { BallState, PlayerInput } from '../../src/shared/types.js';
 
 describe('Motor de Física 2.5D e Regras de Rua', () => {
   it('faz clamp de inputs inválidos no servidor', () => {
@@ -292,5 +295,98 @@ describe('Avaliador Determinístico de Jogos Históricos', () => {
     expect(gk.x).toBeLessThanOrEqual(165);
     expect(gk.y).toBeGreaterThanOrEqual(175);
     expect(gk.y).toBeLessThanOrEqual(525);
+  });
+});
+
+
+describe('SIR-242: lances de referência a 60 Hz', () => {
+  const cases = ['passe ao pé', 'ala correndo', 'tabela A–B–A', 'giro de 90°', 'disputa', 'lançamento'] as const;
+  type Play = typeof cases[number];
+
+  function replay(play: Play, mirrored: boolean, reverseAthletes = false) {
+    const state = createInitialMatchState('sir-242', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    state.attackSideFlipped = mirrored;
+    resetPositionsForKickoff(state);
+    if (reverseAthletes) state.athletes.reverse();
+    const direction = mirrored ? -1 : 1;
+    const orientX = (x: number) => mirrored ? PITCH_WIDTH - x : x;
+    const passer = state.athletes.find((a) => a.id === 'blue_ATA')!;
+    const receiver = state.athletes.find((a) => a.id === 'blue_ALA_N')!;
+    const defender = state.athletes.find((a) => a.id === 'white_DEF')!;
+    const receiverX = play === 'lançamento' ? 680 : 500;
+    Object.assign(passer, { x: orientX(400), y: 350 });
+    Object.assign(receiver, { x: orientX(receiverX), y: 350 });
+    Object.assign(defender, { x: orientX(500), y: play === 'disputa' ? 350 : 475 });
+    state.ball.ownerId = passer.id;
+    Object.assign(state.ball, { x: passer.x, y: passer.y });
+
+    let firstContactTick: number | undefined;
+    const frames: Array<{
+      tick: number;
+      inputs: Record<string, Partial<PlayerInput>>;
+      ball: BallState;
+      controlled: string | undefined;
+      receiver: { x: number; y: number };
+      velocity: { x: number; y: number };
+    }> = [];
+    for (let tick = 1; tick <= 90; tick++) {
+      const inputs: Record<string, Partial<PlayerInput>> = {};
+      if (play === 'giro de 90°') {
+        inputs[passer.id] = tick < 7 ? { dx: direction, sprint: true } : { dy: -1, sprint: true };
+      } else if (tick === 1) {
+        inputs[passer.id] = play === 'lançamento' ? { lob: true } : { pass: true };
+      }
+      if (play === 'ala correndo') inputs[receiver.id] = { dy: -1, sprint: true };
+      if (play === 'tabela A–B–A') {
+        if (tick === 5) {
+          const controlled = state.athletes.find((a) => a.team === 'blue' && a.isControlled)!;
+          inputs[controlled.id] = { pass: true };
+        }
+        if (firstContactTick !== undefined && tick === firstContactTick + 1 && state.ball.ownerId === receiver.id) {
+          inputs[receiver.id] = { dx: direction === 1 ? -1 : 1, pass: true };
+        }
+      }
+
+      const before = state.ball.ownerId;
+      stepMatch(state, inputs, FIXED_DT);
+      const owner = state.ball.ownerId;
+      if (before === null && owner !== null) firstContactTick ??= tick;
+      frames.push({
+        tick,
+        inputs,
+        ball: { ...state.ball },
+        controlled: state.athletes.find((a) => a.team === 'blue' && a.isControlled)?.id,
+        receiver: { x: receiver.x, y: receiver.y },
+        velocity: { x: passer.vx, y: passer.vy },
+      });
+    }
+
+    const events = frames.filter((frame, i) =>
+      frame.ball.ownerId !== (i === 0 ? passer.id : frames[i - 1].ball.ownerId)
+      || frame.controlled !== (frames[i - 1]?.controlled ?? passer.id)
+      || (play !== 'giro de 90°' && Object.keys(frame.inputs).some((id) => frame.inputs[id].pass || frame.inputs[id].lob))
+      || (play === 'giro de 90°' && [1, 6, 7, 8].includes(frame.tick)),
+    );
+    return { frames, events, firstContactTick, peakZ: Math.max(...frames.map(({ ball }) => ball.z)) };
+  }
+
+  it.each(cases)('%s produz o mesmo traço quando repetido em cada lado', (play) => {
+    for (const mirrored of [false, true]) {
+      const result = replay(play, mirrored);
+      expect(replay(play, mirrored)).toEqual(result);
+      expect(result.frames).toHaveLength(90);
+      expect(result.frames.every(({ ball }) => Number.isFinite(ball.x + ball.y + ball.z))).toBe(true);
+
+      const reversed = play === 'disputa' ? replay(play, mirrored, true) : null;
+      if (reversed) expect(replay(play, mirrored, true)).toEqual(reversed);
+
+      if (process.env.BRASFUT_GAMEPLAY_BASELINE === '1') {
+        const { events, firstContactTick, peakZ } = result;
+        console.log('SIR-242 ' + JSON.stringify({
+          play, mirrored, events, firstContactTick: firstContactTick ?? null, peakZ, reversedEvents: reversed?.events,
+        }));
+      }
+    }
   });
 });
