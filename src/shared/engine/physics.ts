@@ -10,6 +10,7 @@ import {
   ATHLETE_TURN_RATE,
   BALL_BOUNCE_Z,
   BALL_RADIUS,
+  CORNER_TIMER_SEC,
   DRIBBLE_CONTACT_RADIUS,
   DRIBBLE_LOSS_RADIUS,
   DRIBBLE_RETOUCH_SPEED,
@@ -21,6 +22,7 @@ import {
   FIXED_DT,
   GOAL_CELEBRATION_SEC,
   GOAL_HEIGHT_Z,
+  GOAL_KICK_TIMER_SEC,
   GOAL_Y_MAX,
   GOAL_Y_MIN,
   GRAVITY_Z,
@@ -49,7 +51,6 @@ import {
   RECEPTION_OPPOSED_PENALTY,
   RECEPTION_RECOVERY_TICKS,
   RECEPTION_TOUCH_SPEED,
-  SET_PIECE_TIMER_SEC,
   SHOT_MAX_SPEED,
   SHOT_MAX_Z,
   SHOT_MIN_SPEED,
@@ -760,7 +761,7 @@ function setupCorner(state: MatchEngineState, attackingTeam: TeamSide, endX: num
   state.ball.y = top ? BALL_RADIUS + 8 : PITCH_HEIGHT - BALL_RADIUS - 8;
   state.setPieceTeam = attackingTeam;
   state.setPieceCornerTop = top;
-  state.setPieceTimer = SET_PIECE_TIMER_SEC;
+  state.setPieceTimer = CORNER_TIMER_SEC;
 
   const kicker = state.athletes.find((a) => a.team === attackingTeam && a.isControlled)
     ?? state.athletes.find((a) => a.team === attackingTeam && a.role !== 'GK');
@@ -780,7 +781,7 @@ function setupGoalKick(state: MatchEngineState, defendingTeam: TeamSide, endX: n
   state.ball.x = endX < PITCH_WIDTH / 2 ? 75 : PITCH_WIDTH - 75;
   state.ball.y = PITCH_HEIGHT / 2;
   state.setPieceTeam = defendingTeam;
-  state.setPieceTimer = SET_PIECE_TIMER_SEC;
+  state.setPieceTimer = GOAL_KICK_TIMER_SEC;
 
   const gk = state.athletes.find((a) => a.team === defendingTeam && a.role === 'GK');
   if (gk) {
@@ -899,7 +900,8 @@ export function stepMatch(
     const input = kicker ? clampInput(inputsByAthleteId[kicker.id]) : clampInput(undefined);
     const triggered = input.pass || input.lob || input.shootCharge > 0;
 
-    if (triggered || state.setPieceTimer <= 0) {
+    // Tolera o resíduo de ponto flutuante ao subtrair 1/60 s por tick.
+    if (triggered || state.setPieceTimer <= 1e-9) {
       const defaultDirX = getAttackDirection(team, state.attackSideFlipped);
       const { nx, ny } = normalize(input.dx || defaultDirX, input.dy || 0);
       state.ball.vx = nx * (input.lob ? LOB_SPEED_XY : PASS_SPEED);

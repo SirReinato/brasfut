@@ -5,7 +5,6 @@ import {
   PAUSE_DEAD_BALL_TIMEOUT_SEC,
   PITCH_HEIGHT,
   PITCH_WIDTH,
-  SET_PIECE_TIMER_SEC,
 } from '../../src/shared/constants.js';
 import { computeAiInputs } from '../../src/shared/engine/ai.js';
 import {
@@ -87,10 +86,10 @@ describe('Motor de Física 2.5D e Regras de Rua', () => {
 
     expect(state.phase).toBe('corner');
     expect(state.setPieceTeam).toBe('blue');
-    expect(state.setPieceTimer).toBe(SET_PIECE_TIMER_SEC);
+    expect(state.setPieceTimer).toBe(6);
   });
 
-  it('marca tiro de meta quando o atacante manda para fora na linha de fundo', () => {
+  it('marca tiro de meta na linha de fundo e cobra automaticamente em 2 segundos', () => {
     const state = createInitialMatchState('m4', 'pvp_1v1', 5);
     state.phase = 'playing';
     state.ball = {
@@ -108,6 +107,13 @@ describe('Motor de Física 2.5D e Regras de Rua', () => {
 
     expect(state.phase).toBe('goal_kick');
     expect(state.setPieceTeam).toBe('white');
+    expect(state.setPieceTimer).toBe(2);
+    for (let tick = 0; tick < 119; tick++) stepMatch(state, {}, FIXED_DT);
+    expect(state.phase).toBe('goal_kick');
+    expect(state.ball.vx).toBe(0);
+    stepMatch(state, {}, FIXED_DT);
+    expect(state.phase).toBe('playing');
+    expect(state.ball.vx).toBeLessThan(0);
   });
 
   it('agenda pausa, permite cancelar e pausa apenas na bola parada com auto-retomada em 90s', () => {

@@ -351,7 +351,7 @@ brasFut/
 ## 6. Regras de negócio e jogo (v1)
 
 1. **Times:** Apenas dois times na v1 — **Azul Escuro** (`#0b2545`) e **Branco** (`#f8f9fa`).
-2. **Formato 5x5 e Regras de Rua:** Sem impedimento, sem faltas/cartões/pênaltis, **paredão lateral sólido** (sem lateral) e **linha de fundo aberta** (gol, escanteio com timer de 6s ou tiro de meta).
+2. **Formato 5x5 e Regras de Rua:** Sem impedimento, sem faltas/cartões/pênaltis, **paredão lateral sólido** (sem lateral) e **linha de fundo aberta** (gol, escanteio com timer de 6 s ou tiro de meta com cobrança automática em 2 s).
 3. **Duração:** Selecionável entre **5, 7 ou 10 minutos** (dois tempos com troca de lado).
 4. **Controles (v1):** Apenas teclado na partida (`WASD`/Setas + `J/Z` passe/troca, `Q/Tab` troca de jogador sem a bola, `K/X` chute com barra de força, `L/C` lançamento/carrinho, `Shift/Espaço` corrida, `P/Escape` pausa). Controle USB fica para fase futura.
 5. **Campeonato com Rodadas Paralelas (3 a 5 jogadores):**
@@ -454,3 +454,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-249:** Apoio diagonal, continuidade do passador, interceptação projetada e cobertura por função, verificados em 2 contra 1 espelhado no 5x5. |
 | 2026-12-01 | Agente IA | **SIR-250:** Contatos confirmados entre snapshots orientam som, trajetória e cursor no Canvas. Sequências verificadas em Solo, LAN e espectador. |
 | 2026-12-01 | Agente IA | **SIR-251:** Comparação de desempenho em Solo, LAN e espectador e verificação Playwright da reprodução única do áudio. Avaliação jogada do candidato pendente. |
+| 2026-12-01 | Agente IA | **SIR-253:** Tiro de meta com cobrança automática em 2 s e teste de expiração no tick 120. O escanteio usa 6 s. |

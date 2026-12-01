@@ -50,6 +50,8 @@ O cursor acompanha o receptor de um passe assistido. Durante a viagem da bola, u
 
 O áudio acompanha os contatos confirmados da bola, inclusive no modo espectador. Clique ou pressione uma tecla na página para liberar o áudio no navegador.
 
+A cobrança automática do tiro de meta leva 2 segundos. O escanteio é cobrado automaticamente após 6 segundos.
+
 ## Deploy em `10.90.1.19:3055`
 
 O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`COOKIE_SECURE=false` no `.env` para HTTP LAN):
