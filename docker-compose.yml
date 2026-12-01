@@ -1,0 +1,20 @@
+services:
+  brasfut:
+    build: .
+    container_name: brasfut-app
+    ports:
+      - "3055:3055"
+    volumes:
+      - ./data:/app/data
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3055
+      - SQLITE_DB_PATH=/app/data/brasfut.db
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

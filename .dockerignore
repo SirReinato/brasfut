@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-server/
+.env
+.env.local
+data/
+graphify-out/
+playwright-report/
+test-results/
+00-anything/
+.git/
+tests/

@@ -1,0 +1,304 @@
+# AGENTS.md — Brasfut v1
+
+> **🤖 LEIA ISTO PRIMEIRO.** Este arquivo é a fonte da verdade e o ponto de entrada obrigatório para qualquer modelo de IA ou agente autônomo (Cursor, Claude, Gemini, Copilot, Codex, ChatGPT etc.) que for analisar, criar ou modificar código neste projeto.
+> Ele documenta a arquitetura, convenções, stack técnica (UI React + Motor Canvas 2D + Servidor WebSocket/SQLite), estrutura de pastas, regras operacionais, estratégia de testes híbrida, segurança e fluxo de tarefas. Leia-o **integralmente** antes de inspecionar ou alterar qualquer arquivo.
+
+---
+
+## ⚠️ REGRAS OBRIGATÓRIAS (ARQUIVO, GIT, GESTÃO & ESTRUTURAÇÃO)
+
+### 1. Toda alteração estrutural DEVE atualizar este `AGENTS.md` no mesmo commit/tarefa
+
+Considera-se "alteração estrutural" qualquer uma das seguintes ações (lista não exaustiva):
+
+* Criar, renomear, mover ou remover arquivos e pastas em `src/`, `public/`, `tests/` ou na raiz.
+* Criar, modificar ou remover **páginas, rotas, componentes, contexts, hooks, services, utils, módulos do motor (`src/game/`, `src/shared/`), endpoints/WS (`src/server/`) ou testes**.
+* Adicionar, atualizar (major) ou remover **dependências** ou scripts no `package.json`.
+* Adicionar ou alterar **variáveis de ambiente** (e espelhar no `.env.example`).
+* Implementar ou alterar **regras de negócio**, física/regras do jogo, tabelas SQLite, contratos WebSocket/REST ou fluxos de deploy Docker.
+
+**Como atualizar este arquivo após uma alteração estrutural:**
+1. Atualize a seção correspondente neste documento (árvore de pastas, stack, variáveis, entidades, regras etc.).
+2. Registre uma nova entrada na tabela de [Histórico de alterações deste arquivo](#-histórico-de-alterações-deste-arquivo) contendo data (`YYYY-MM-DD`) e resumo conciso do que mudou.
+3. Se a alteração afetar o uso, controles ou deploy, atualize também o `README.md`.
+
+> ⛔ **Atenção:** Se uma IA finalizar uma tarefa estrutural sem atualizar este arquivo e seu histórico, **a tarefa é considerada incompleta e inválida**.
+
+---
+
+### 2. Fluxo obrigatório de Git, SemVer e Deploy Isolado
+
+* **Repositório remoto oficial:** `https://github.com/SirReinato/brasfut.git`
+* **NUNCA desenvolva ou commite diretamente na branch `main`** no dia a dia.
+* Toda nova funcionalidade, correção ou refatoração DEVE ser feita em branch dedicada:
+  ```bash
+  git checkout -b feature/nome-da-funcionalidade
+  git checkout -b fix/nome-da-correcao
+  git checkout -b refactor/nome-do-ajuste
+  ```
+* **Commits atômicos e semânticos (Conventional Commits):** `feat:`, `fix:`, `refactor:`, `style:`, `docs:`, `chore:`, `test:`, `sec:`.
+* **Versionamento SemVer estrito (`v0.0.1` → `v1.0.0`):** Toda entrega de marco atualiza `"version"` no `package.json` e gera tag Git correspondente (`v0.1.0`, `v0.2.0` ... `v1.0.0`).
+* **Push obrigatório ao concluir:** `git push -u origin <nome-da-branch>`.
+* **Proibição de edição direta em `10.90.1.19`:** O servidor `user@10.90.1.19` é compartilhado por 4 devs e **não possui `npm`**. Todo desenvolvimento, lint, testes e segurança ocorrem na máquina local. No servidor `10.90.1.19`, apenas baixa-se a tag do GitHub e executa-se `docker compose up -d --build`.
+
+> 🚀 **Exceção Única de Inicialização (`Initial Commit` na `main`):**
+> A inicialização do projeto do zero (`chore: initial project setup`, versão `v0.0.1`) PODE ser commitada diretamente na `main`. A partir desse commit inaugural, a proibição de commits diretos na `main` é 100% rígida.
+
+---
+
+### 3. Gestão e Decomposição de Demandas em Issues (Linear MCP + Modo Copiável)
+
+* **Projeto Linear oficial:** `Brasfut` (`P-SIR-9`, Time: `SirReinato` / `SIR`).
+* Toda entrega ou refatoração deve ser decomposta em issues granulares, sequenciais e autossuficientes (título semântico, objetivo funcional, passo a passo técnico com arquivos exatos e critérios de aceitação).
+* Quando o **Linear MCP** estiver ativo, criar/atualizar automaticamente as issues no projeto `P-SIR-9`.
+* Fornecer também bloco pronto para cópia em respostas de planejamento caso outro agente sem Linear MCP assuma uma etapa.
+* Manter o backlog atualizado sempre que requisitos ou decisões técnicas mudarem.
+
+---
+
+### 4. Proibição de Arquivos Markdown, Relatórios EGM e Testes na Raiz (`00-anything/`)
+
+* **PROIBIDO** salvar drafts, specs, relatórios de subagentes/EGM (`concepts_brief.md`, `design_draft.md`, `critic_report.md`, `zoom_out_report.md` etc.) ou rascunhos na raiz.
+* A raiz contém exclusivamente arquivos de governança e configuração (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `README.md`, `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `Dockerfile`, `docker-compose.yml` e dotfiles essenciais).
+* Todos os artefatos de ideação, design e revisão DEVEM ficar dentro de:
+  ```text
+  00-anything/{sequencial_2_digitos} - {nome-da-implementacao} {data-yyyy-mm-dd}/
+  ```
+  * Atual: `00-anything/01 - design brasfut v1 2026-11-27/`
+* `00-anything/` DEVE constar em `.gitignore`, `.dockerignore` e `tsconfig.json` (`exclude`).
+
+---
+
+### 5. Construção Literal e Respeito Estrito ao Escopo da Versão
+
+* Implemente estritamente os requisitos especificados no design aprovado (`00-anything/01 - design brasfut v1 2026-11-27/design_draft.md`) e na issue do marco atual.
+* **Não invente features fora do escopo da v1** (ex.: controle USB/gamepad, 3D/Three.js, 11x11, impedimento, laterais, faltas/cartões, pênaltis ou auto-cadastro público).
+
+---
+
+### 6. Dependência Obrigatória: `graphify` (Sincronização Contínua com `AGENTS.md`)
+
+* O projeto DEVE ter `graphify` instalado (`npm install -D graphify`) com script `"graphify": "npx graphify"` no `package.json`.
+* Toda alteração estrutural DEVE atualizar o mapa do `graphify` no mesmo ciclo/commit em que este `AGENTS.md` for atualizado.
+* `graphify-out/` DEVE constar no `.gitignore`.
+
+---
+
+## 1. Visão geral
+
+O **Brasfut v1** é um jogo de futebol arcade **5x5 em 2D com sensação 2.5D** (altura `z` da bola e sombra projetada), executado **100% no navegador** e hospedado em rede interna (LAN) no servidor `10.90.1.19:3055`.
+
+* **Objetivo do projeto:** Oferecer partidas rápidas inspiradas no ritmo do Bomba Patch para a equipe interna na rede local, com dois times na v1 (**Azul Escuro** e **Branco**), controles exclusivos por teclado durante a partida, modo solo contra bot, salas LAN de até 5 jogadores (1v1 ou campeonato todos contra todos com rodadas paralelas e modo espectador/placar), login restrito gerenciado por administrador e histórico com recordes e jogos históricos.
+* **Público-alvo:** Equipe interna na rede local (até 5 jogadores simultâneos por sala).
+* **Status atual:** Fase de design concluída (`00-anything/01 - design brasfut v1 2026-11-27/design_draft.md`), projeto criado no Linear (`P-SIR-9`), aguardando scaffold inicial `v0.0.1`.
+
+---
+
+## 2. Stack técnica
+
+| Camada | Tecnologia | Observações |
+| :--- | :--- | :--- |
+| **Build & Dev Tool** | **Vite** | ESM nativo; proxy local de `/api` e `/ws` para o servidor Node |
+| **Linguagem** | **TypeScript** (`.ts` / `.tsx`) | Tipagem compartilhada entre cliente, motor e servidor (`src/shared/`) |
+| **UI Framework** | **React** (v19+) | Telas, menus, lobby, tabela do campeonato, painel admin, histórico e HUD (<= 1Hz) |
+| **Roteamento** | **react-router-dom** | `BrowserRouter`, `<Routes>`, `<Route>` e `<Outlet />` (`MainGeral`) |
+| **Estilização (UI)** | **styled-components** | **REGRA ESTRITA: ZERO CSS EM `src/` + SUFIXO `Stl` OBRIGATÓRIO** em `src/pages/`, `src/components/` e `src/themes/`. |
+| **Motor do Jogo** | **HTML5 Canvas 2D + Web Audio API** (`src/game/`) | **ISENTO de `styled-components` e React state.** Loop dedicado `requestAnimationFrame` a 60fps lendo buffer mutável de snapshots. |
+| **Servidor Real-Time** | **Node.js 22+ (`ws`)** (`src/server/`) | Simulação autoritativa 60Hz, broadcast de snapshots 30Hz, API REST e static server em produção |
+| **Banco de Dados** | **SQLite (`node:sqlite` / `DatabaseSync`)** | Módulo nativo do Node.js (zero `node-gyp`/C++), WAL ativo, persistido em `./data/brasfut.db` |
+| **Orquestração Dev** | **concurrently** + **tsx** | `npm run dev` sobe servidor Node (`:3001`) e Vite (`:5173`) em comando único |
+| **Deploy Produção** | **Docker Compose (`node:22-alpine`)** | Porta direta `3055` em `10.90.1.19` (sem tocar na porta `80` ou MySQL `:3306`) |
+| **Testes Unitários** | **Vitest** | Física 2.5D, regras de rua, IA, rodadas paralelas, desempate e tags de Jogos Históricos |
+| **Testes E2E** | **Playwright** (`@playwright/test`) | Fluxos de UI (Login, Admin, Lobby, Histórico) e smoke test do `<canvas>` |
+| **Segurança & SAST** | **Semgrep + `npm audit`** | Executados localmente e no CI (nunca no servidor remoto) |
+| **Mapeamento** | **graphify** | Atualizado em paridade com `AGENTS.md` |
+| **Qualidade** | **ESLint** | Verificação estática obrigatória antes de concluir tarefas |
+
+> 🚫 **Fronteira Obrigatória React vs. Canvas 2D:**
+> 1. **Zero CSS em `src/`:** Nenhum import de `.css` (expurgar `App.css` e `index.css` ao iniciar o Vite).
+> 2. **Zero estado de 60fps no React:** Posições `(x, y, z)` de atletas e bola NUNCA entram em `useState` ou `useContext`; ficam exclusivamente em buffers mutáveis consumidos por `src/game/PitchRenderer.ts`.
+
+---
+
+## 3. Comandos principais
+
+| Comando | Descrição |
+| :--- | :--- |
+| `npm install` | Instala dependências localmente (Node >= 22) |
+| `npm run dev` | Inicia servidor Node/WS (`:3001`) + Vite (`:5173`) unificados via `concurrently` |
+| `npm run build` | Compila TypeScript e gera bundle de produção em `dist/` |
+| `npm start` | Executa o servidor de produção servindo `dist/`, `/api/*` e `/ws` |
+| `npm run lint` | Executa verificação estática do ESLint |
+| `npm run test:unit` | Executa testes unitários determinísticos (Vitest) |
+| `npm run test:e2e` | Executa testes funcionais E2E (Playwright headless) |
+| `npm run graphify` | Atualiza o grafo arquitetural em `graphify-out/` |
+| `npm audit` | Auditoria de CVEs em dependências |
+| `npx semgrep scan --config auto` | Análise estática de segurança (SAST) |
+
+---
+
+## 4. Variáveis de ambiente
+
+Arquivo local: `.env.local` (no `.gitignore`). Template versionado: `.env.example`.
+
+| Variável | Camada | Utilidade | Exemplo |
+| :--- | :--- | :--- | :--- |
+| `PORT` | Server (Prod) | Porta HTTP/WS em produção Docker | `3055` |
+| `SERVER_DEV_PORT` | Server (Dev) | Porta local do backend usada pelo proxy Vite | `3001` |
+| `SQLITE_DB_PATH` | Server | Caminho do banco SQLite persistido | `./data/brasfut.db` |
+| `INITIAL_ADMIN_USER` | Server | Usuário do admin inicial (seed se tabela `users` vazia) | `admin` |
+| `INITIAL_ADMIN_PASS` | Server | Senha do admin inicial (nunca commitar valor real) | `change_me` |
+| `COOKIE_SECURE` | Server | Flag `Secure` do cookie (`false` para HTTP LAN `10.90.1.19:3055`) | `false` |
+| `VITE_APP_ENV` | Client | Ambiente (`development`, `production`) | `development` |
+| `VITE_APP_VERSION` | Client | Versão SemVer exibida na UI | `0.0.1` |
+
+> ⚠️ **Princípio de Zero Segredos:** Nunca coloque senhas, chaves privadas ou `INITIAL_ADMIN_PASS` em variáveis `VITE_` ou em arquivos do cliente React.
+
+---
+
+## 5. Estrutura de pastas e arquivos
+
+```text
+brasFut/
+├── 00-anything/                                  # Artefatos EGM, drafts e specs (ignorado no Git/Docker)
+│   └── 01 - design brasfut v1 2026-11-27/
+│       ├── concepts_brief.md
+│       └── design_draft.md
+├── AGENTS.md                                     # Fonte da verdade para agentes (este arquivo)
+├── CLAUDE.md, GEMINI.md                          # Ponteiros para AGENTS.md
+├── .github/copilot-instructions.md               # Ponteiro para AGENTS.md
+├── README.md                                     # Documentação humana e guia de deploy Docker
+├── package.json, tsconfig.json, tsconfig.server.json, .nvmrc # Config Node >= 22 e builds separados
+├── vite.config.ts, vitest.config.ts              # Build frontend + testes unitários
+├── playwright.config.ts, eslint.config.js        # Testes E2E + linting
+├── Dockerfile, docker-compose.yml                # Deploy isolado node:22-alpine (:3055)
+├── .gitignore, .dockerignore, .env.example       # Higiene de repositório e ambiente
+├── index.html                                    # Entrada HTML do Vite
+├── data/                                         # Volume local SQLite (ignorado no Git)
+├── tests/
+│   ├── unit/                                     # Vitest (física 2.5D, regras, campeonato, tags)
+│   └── e2e/                                      # Playwright (casca mestre, auth, admin, solo/canvas)
+└── src/
+    ├── main.tsx, App.tsx, vite-env.d.ts           # Bootstrap: ThemeProvider + GlobalStyled + AppRoutes
+    ├── types/styled.d.ts                         # Tipagem DefaultTheme para styled-components
+    ├── routes/AppRoutes.tsx                      # BrowserRouter + MainGeral (<Outlet />)
+    ├── themes/
+    │   ├── GlobalStyled.tsx                      # Reset CSS via createGlobalStyle
+    │   └── theme.ts                              # Cores, 3 botões, tipografia, 2 gradientes
+    ├── context/AuthContext.tsx                   # Estado global de sessão
+    ├── services/api.ts                           # Cliente REST centralizado (credentials: include)
+    ├── hooks/
+    │   ├── useSocket.ts                          # WebSocket (/ws) + buffer mutável de snapshots
+    │   └── useKeyboardControls.ts                # Teclado puro 8 direções (WASD/Setas + J/K/L ou Z/X/C)
+    ├── components/
+    │   └── MatchCanvas/index.tsx                 # Wrapper Canvas + HUD <=1Hz (*Stl)
+    ├── pages/
+    │   ├── Outlet/index.tsx                      # MainGeral (Header, <Outlet />, Footer fixos)
+    │   ├── Login/index.tsx                       # Autenticação restrita
+    │   ├── Home/index.tsx                        # Lobby: Solo vs Bot + Salas LAN
+    │   ├── Room/index.tsx                        # Sala LAN: 1v1, Campeonato Paralelo, Espectador/Placar
+    │   ├── Solo/index.tsx                        # Partida Solo 5x5 contra Bot
+    │   ├── History/index.tsx                     # Rankings PvP vs Solo + Jogos Históricos
+    │   └── Admin/index.tsx                       # Painel Admin (criar contas, reset senha, ativar/desativar)
+    ├── game/                                     # Motor Canvas 2D + Web Audio (ISENTO de styled-components)
+    │   ├── PitchRenderer.ts                      # Renderização 2D com altura z e sombras
+    │   └── SoundEffects.ts                       # Síntese de áudio arcade (Web Audio API)
+    ├── shared/                                   # Código puro compartilhado (Client + Server + Vitest)
+    │   ├── constants.ts                          # Campo 1200x700, times Azul Escuro e Branco, física
+    │   ├── types.ts                              # Tipos de estado, snapshots, salas e protocolo WS
+    │   ├── tournament.ts                         # Circle Method paralelo + critérios de desempate
+    │   ├── historicTags.ts                       # Avaliador determinístico de Jogos Históricos
+    │   └── engine/
+    │       ├── physics.ts                        # Loop determinístico 60Hz (paredão, escanteio, pausa)
+    │       └── ai.ts                             # IA posicional 5x5 (GK, DEF, ALA_N, ALA_S, ATA)
+    └── server/                                   # Backend Node.js (REST + WS + SQLite)
+        ├── index.ts                              # Bootstrap HTTP + WS + static server (dist/)
+        ├── db.ts                                 # node:sqlite (DatabaseSync), schema, seed admin e queries
+        ├── auth.ts                               # scryptSync, sessões, cookie HttpOnly e auth no WS upgrade
+        ├── routes.ts                             # Endpoints /api/auth/*, /api/admin/*, /api/stats/*
+        └── rooms.ts                              # Salas LAN, Solo via WS, partidas 60Hz paralelas e desconexão
+```
+
+---
+
+## 6. Regras de negócio e jogo (v1)
+
+1. **Times:** Apenas dois times na v1 — **Azul Escuro** (`#0b2545`) e **Branco** (`#f8f9fa`).
+2. **Formato 5x5 e Regras de Rua:** Sem impedimento, sem faltas/cartões/pênaltis, **paredão lateral sólido** (sem lateral) e **linha de fundo aberta** (gol, escanteio com timer de 6s ou tiro de meta).
+3. **Duração:** Selecionável entre **5, 7 ou 10 minutos** (dois tempos com troca de lado).
+4. **Controles (v1):** Apenas teclado na partida (`WASD`/Setas + `J/Z` passe/troca, `K/X` chute com barra de força, `L/C` lançamento/carrinho, `Shift/Espaço` corrida, `P/Escape` pausa). Controle USB fica para fase futura.
+5. **Campeonato com Rodadas Paralelas (3 a 5 jogadores):**
+   * 3 jogadores: 3 rodadas (1 jogo + 1 folga).
+   * 4 jogadores: 3 rodadas (**2 jogos simultâneos**, ninguém parado).
+   * 5 jogadores: 5 rodadas (**2 jogos simultâneos** + 1 jogador de folga alternando entre assistir ao vivo ou ver placar/tabela).
+   * Desempate: `Pontos → Saldo de Gols → Gols Pró → Confronto Direto`; empate duplo em 1º gera **Final Decisiva**.
+6. **Pausa e Desconexão:**
+   * Pausa manual efetiva apenas na próxima bola parada (escanteio, tiro de meta, gol ou intervalo).
+   * Queda involuntária pausa a partida automaticamente e libera ao **host da sala** as opções: *Aguardar Reconexão*, *W.O. (3–0)* ou *Reiniciar Partida*.
+7. **Estatísticas e Jogos Históricos:**
+   * Rankings e recordes **Solo** e **PvP LAN** são estritamente separados.
+   * Tags automáticas em jogos PvP sem W.O.: `VIRADA_HISTORICA` (déficit >= 2), `CHUVA_DE_GOLS` (total >= 8 ou empate >= 6), `GOLEADA` (diferença >= 5) e `FINAL_DECISIVA`.
+
+---
+
+## 7. Convenções de código
+
+* **Sufixo `Stl` obrigatório:** Todo styled-component em `src/pages/`, `src/components/` e `src/themes/` DEVE terminar com `Stl` (ex.: `ContainerGeralStl`, `BotaoAcaoStl`, `HudPlacarStl`). Use props transitórias com `$` (`$isActive`, `$variant`).
+* **Tema padronizado (`src/themes/theme.ts`):** Deve conter `colors`, os 3 botões (`primary`, `secondary`, `outline`), `typography` (`title`, `subtitle`, `body`, `caption`), os 2 gradientes (`primary`, `surface`), `spacing` e `borderRadius`.
+* **Nomenclatura:** Páginas/Componentes em `PascalCase` com `index.tsx`; Hooks em `camelCase` (`use...`); Contexts com sufixo `Context`.
+
+---
+
+## 8. Estratégia de Testes (Vitest + Playwright Inteligente)
+
+* **Vitest (`npm run test:unit`):** Obrigatório para toda regra determinística em `src/shared/` (física, paredão, escanteio, pausa em bola parada, rodadas paralelas, desempate e tags de Jogos Históricos).
+* **Playwright (`npx playwright test`):** Obrigatório para fluxos críticos de UI (casca mestre `MainGeral`, login/redirecionamento, CRUD do Painel Admin, histórico e smoke test de montagem do `<canvas data-testid="match-canvas">` sem erros de console). Não criar testes Playwright para ajustes cosméticos de estilo ou textos estáticos.
+
+| Parâmetro | Detecção da Máquina Atual (Atualizado em 2026-12-01) |
+| :--- | :--- |
+| **Sistema Operacional Detectado** | Windows (PowerShell) |
+| **Node.js / npm Locais** | Node `v26.1.0` / npm `11.13.0` (Docker prod: `node:22-alpine`) |
+| **Variável `PLAYWRIGHT_BROWSERS_PATH`** | `C:\Users\renato.lima\AppData\Local\ms-playwright` |
+| **Componentes Validados no Ambiente** | `chromium-1248`, `chromium-1254`, `chromium-1255`, `chromium_headless_shell-*`, `ffmpeg-1013`, `winldd-1007` |
+| **Reutilização Global Ativa** | Sim (evitar downloads duplicados em `node_modules`) |
+
+---
+
+## 9. Estratégia de Segurança
+
+* Rodar `npm audit` e `npx semgrep scan --config auto` ao instalar novas libs, alterar autenticação/sessões ou criar novas variáveis de ambiente.
+* Senhas com `crypto.scryptSync` + sal aleatório; sessões via cookie `HttpOnly` + `SameSite=Lax` (`COOKIE_SECURE` configurável via `.env` para HTTP LAN); validação obrigatória no HTTP e no handshake WebSocket.
+* Proibido `dangerouslySetInnerHTML` sem sanitização e proibido segredos em `VITE_`.
+
+---
+
+## 10. Cuidados e armadilhas comuns
+
+1. **60fps dentro do React:** Nunca coloque estado de física/posições da partida em `useState`/`useContext`; use `ref` mutável + `PitchRenderer`.
+2. **Edição no servidor `10.90.1.19`:** Nunca edite código ou rode `npm` diretamente em `10.90.1.19`. Use apenas GitHub + Docker Compose na porta `:3055`.
+3. **Cookies `Secure` em HTTP LAN:** Em `http://10.90.1.19:3055`, `COOKIE_SECURE=true` impede o login. Mantenha `COOKIE_SECURE=false` no `.env` da LAN.
+4. **Arquivos soltos na raiz:** Todo relatório EGM, spec ou rascunho vai em `00-anything/{seq} - {nome} {data}/`.
+5. **Esquecer `Stl`, `AGENTS.md` ou `graphify`:** Toda alteração estrutural exige atualização simultânea do `AGENTS.md` (com histórico) e do mapa `graphify`.
+
+---
+
+## 11. Checklist para agentes ao finalizar uma tarefa
+
+* [ ] Nenhum rascunho, spec ou relatório EGM solto na raiz (todos em `00-anything/{seq} - {nome} {data}/`).
+* [ ] 100% dos styled-components em `src/pages/`, `src/components/` e `src/themes/` terminam com `Stl` e não há nenhum import `.css` em `src/`.
+* [ ] Motor do jogo (`src/game/`) isolado de React state (zero re-render a 60fps).
+* [ ] `npm run dev` sobe backend e frontend unificados via `concurrently`.
+* [ ] `npm run lint`, `npm run build` e `npm run test:unit` executados sem erros.
+* [ ] `npx playwright test` executado com sucesso quando houver alteração de rotas, auth, admin ou fluxos críticos.
+* [ ] `npm audit` verificado se houve novas dependências; zero segredos em `src/` ou `VITE_`.
+* [ ] `npm run graphify` executado e `AGENTS.md` (incluindo histórico abaixo) atualizado.
+* [ ] Branch dedicada (`feature/...`, `fix/...`) com commits semânticos enviada ao GitHub (`git push -u origin <branch>`), respeitada a exceção única de Initial Commit na `main`.
+
+---
+
+## 📜 Histórico de alterações deste arquivo
+
+| Data | Responsável | Alteração Realizada |
+| :--- | :--- | :--- |
+| 2026-12-01 | Agente IA | Criação inicial do `AGENTS.md` do **Brasfut v1** adaptado do modelo base web para arquitetura híbrida (React + styled-components na UI, Canvas 2D + Web Audio no motor do jogo, servidor Node/WS + `node:sqlite`, Vitest + Playwright, SemVer, Linear `P-SIR-9` e deploy Docker em `10.90.1.19:3055`), além dos ponteiros `CLAUDE.md`, `GEMINI.md` e `.github/copilot-instructions.md`. |
+| 2026-12-01 | Agente IA | **SIR-228 (v0.0.1):** Setup inicial do repositório (configs, scripts `concurrently`, `Dockerfile`/`docker-compose.yml`, `MainGeral`/`Home` genéricos, servidor `node:http` + `ws` `/api/health`, `vite-env.d.ts`, `styled.d.ts` e teste E2E Playwright inicial). |
