@@ -10,6 +10,7 @@ import {
 } from '../shared/constants';
 import type { MatchSnapshot, TeamSide } from '../shared/types';
 import { PitchProjection } from './PitchProjection';
+import { AthleteSprites, MAX_CONTINUOUS_STEP, updateAthleteStride, type AthleteStride } from './AthleteSprites';
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -22,6 +23,8 @@ export class PitchRenderer {
   private lastSnapshotTime = 0;
   private lastFrameTime = performance.now();
   private readonly projection: PitchProjection;
+  private readonly sprites = new AthleteSprites();
+  private readonly strides = new Map<string, AthleteStride>();
 
   constructor(canvas: HTMLCanvasElement) {
     const context = canvas.getContext('2d');
@@ -35,6 +38,10 @@ export class PitchRenderer {
   pushSnapshot(snapshot: MatchSnapshot): void {
     if (this.currSnapshot && this.currSnapshot.tick === snapshot.tick) {
       return;
+    }
+    if (this.currSnapshot && snapshot.tick < this.currSnapshot.tick) {
+      this.strides.clear();
+      this.currSnapshot = null;
     }
     this.prevSnapshot = this.currSnapshot;
     this.currSnapshot = snapshot;
@@ -94,8 +101,13 @@ export class PitchRenderer {
     const sortedAthletes = [...snap.athletes].sort((a, b) => a.y - b.y);
     for (const athlete of sortedAthletes) {
       const prevA = prev.athletes.find((p) => p.id === athlete.id) ?? athlete;
-      const worldX = lerp(prevA.x, athlete.x, alpha);
-      const worldY = lerp(prevA.y, athlete.y, alpha);
+      const displacement = Math.hypot(athlete.x - prevA.x, athlete.y - prevA.y);
+      const continuous = displacement <= MAX_CONTINUOUS_STEP;
+      const worldX = continuous ? lerp(prevA.x, athlete.x, alpha) : athlete.x;
+      const worldY = continuous ? lerp(prevA.y, athlete.y, alpha) : athlete.y;
+      const moving = continuous && snap.phase === 'playing' && displacement > 0.25;
+      const stride = updateAthleteStride(this.strides.get(athlete.id), worldX, worldY, moving);
+      this.strides.set(athlete.id, stride);
       const { x, y, scale } = this.projection.project(worldX, worldY);
       ctx.save();
       ctx.translate(x, y);
@@ -128,22 +140,24 @@ export class PitchRenderer {
         ctx.stroke();
       }
 
-      // Corpo do atleta
-      const fill = TEAM_COLORS[athlete.team];
-      const trim = athlete.team === 'blue' ? '#f8f9fa' : '#0b2545';
-      ctx.fillStyle = fill;
-      ctx.strokeStyle = trim;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, ATHLETE_RADIUS, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Indicador de direção
-      ctx.fillStyle = trim;
-      ctx.beginPath();
-      ctx.arc(athlete.dirX * 8, athlete.dirY * 8, 3.5, 0, Math.PI * 2);
-      ctx.fill();
+      const spriteDrawn = this.sprites.draw(ctx, athlete.team, athlete.dirX, athlete.dirY, stride.frame);
+      if (!spriteDrawn) {
+        // Corpo do atleta
+        const fill = TEAM_COLORS[athlete.team];
+        const trim = athlete.team === 'blue' ? '#f8f9fa' : '#0b2545';
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = trim;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, ATHLETE_RADIUS, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Indicador de direção
+        ctx.fillStyle = trim;
+        ctx.beginPath();
+        ctx.arc(athlete.dirX * 8, athlete.dirY * 8, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Barra de fôlego no atleta controlado
       if (athlete.isControlled && (!controlledTeam || athlete.team === controlledTeam)) {
@@ -158,9 +172,10 @@ export class PitchRenderer {
 
         if (localShootCharge > 0) {
           ctx.fillStyle = 'rgba(0,0,0,0.6)';
-          ctx.fillRect(bx, -ATHLETE_RADIUS - 12, barW, 5);
+          const chargeY = spriteDrawn ? -47 : -ATHLETE_RADIUS - 12;
+          ctx.fillRect(bx, chargeY, barW, 5);
           ctx.fillStyle = localShootCharge > 0.75 ? '#da3633' : '#ffd60a';
-          ctx.fillRect(bx, -ATHLETE_RADIUS - 12, barW * localShootCharge, 5);
+          ctx.fillRect(bx, chargeY, barW * localShootCharge, 5);
         }
       }
       ctx.restore();

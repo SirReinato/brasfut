@@ -194,6 +194,7 @@ brasFut/
 ├── Dockerfile, docker-compose.yml                # Deploy isolado node:22-alpine (:3055)
 ├── .gitignore, .dockerignore, .env.example       # Higiene de repositório e ambiente
 ├── index.html                                    # Entrada HTML do Vite
+├── public/art/athletes.png                       # Atlas original dos uniformes Azul Escuro e Branco
 ├── data/                                         # Volume local SQLite (ignorado no Git)
 ├── tests/
 │   ├── unit/                                     # Vitest (física 2.5D, regras, campeonato, tags)
@@ -221,6 +222,7 @@ brasFut/
     │   ├── History/index.tsx                     # Rankings PvP vs Solo + Jogos Históricos
     │   └── Admin/index.tsx                       # Painel Admin (criar contas, reset senha, ativar/desativar)
     ├── game/                                     # Motor Canvas 2D + Web Audio (ISENTO de styled-components)
+    │   ├── AthleteSprites.ts                     # Atlas, oito direções e passada por distância
     │   ├── PitchProjection.ts                    # Projeção lateral e câmera móvel de 75%
     │   ├── PitchRenderer.ts                      # Campo, traves, atletas, bola e sombras em perspectiva
     │   └── SoundEffects.ts                       # Síntese de áudio arcade (Web Audio API)
@@ -334,3 +336,4 @@ brasFut/
 | 2026-12-01 | Agente IA | Planejamento pós-v1.0.0 registrado nas issues SIR-237 a SIR-241, com dependências, arquivos previstos, critérios de aprovação visual e validação do marco proposto v1.1.0. |
 | 2026-12-01 | Agente IA | **SIR-237:** Protótipo local das câmeras fixa e móvel, com animação sincronizada e duas capturas. Câmera B aprovada por Renato. |
 | 2026-12-01 | Agente IA | **SIR-238:** Câmera lateral móvel de 75% da largura na lateral próxima, com zona morta, amortecimento e limites. Projeção compartilhada por marcações, traves, atletas, bola e sombras no Canvas. Testes de projeção em 	ests/unit/projection.test.ts. |
+| 2026-12-01 | Agente IA | **SIR-239:** Atlas original em `public/art/athletes.png` com cinco vistas-base por uniforme, espelhamento para oito direções, pose parada e quatro quadros de corrida por vista. `AthleteSprites.ts` seleciona a pose pela direção do snapshot e pela distância interpolada, com pivô nos pés. O build Docker copia `public/`. Vitest cobre direções, passada e reposicionamento. |
