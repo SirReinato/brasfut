@@ -57,6 +57,7 @@ export class PitchRenderer {
   private lastSnapshotTime = 0;
   private contacts: BallContactEvent[] = [];
   private lastPlayedContact = 0;
+  private nextFrameTime = 0;
   private lastFrameTime = performance.now();
   private readonly projection: PitchProjection;
   private readonly goalLayers = this.goalFrameLayers();
@@ -91,13 +92,18 @@ export class PitchRenderer {
   }
 
   render(
-    localShootCharge = 0,
+    localCharge = 0,
     controlledTeam?: TeamSide | null,
     onContact?: (event: BallContactEvent) => void,
   ): void {
     const ctx = this.ctx;
     const now = performance.now();
     const frameMs = now - this.lastFrameTime;
+    const targetFrameMs = FIXED_DT * 1000;
+    if (this.nextFrameTime && now + 0.75 < this.nextFrameTime) return;
+    this.nextFrameTime = this.nextFrameTime && frameMs < 2 * targetFrameMs
+      ? this.nextFrameTime + targetFrameMs
+      : now + targetFrameMs;
     this.lastFrameTime = now;
     ctx.fillStyle = '#142b25';
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -188,7 +194,7 @@ export class PitchRenderer {
       const contactControl = controlByTeam[athlete.team];
       const active = contactControl === undefined ? athlete.isControlled : contactControl === athlete.id;
       if (active && (!controlledTeam || athlete.team === controlledTeam)) {
-        const charge = controlledTeam === athlete.team ? localShootCharge : 0;
+        const charge = controlledTeam === athlete.team ? localCharge : 0;
         this.drawActiveIndicator(foot, athlete.stamina, charge);
       }
     }

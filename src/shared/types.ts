@@ -36,6 +36,10 @@ export interface PlayerInput {
   pass: boolean;
   switchPlayer?: boolean;
   shootCharge: number;
+  passCharge?: number;
+  placedShot?: boolean;
+  fakeShot?: boolean;
+  superCancel?: boolean;
   lob: boolean;
   sprint: boolean;
   tackle: boolean;
@@ -85,6 +89,8 @@ export interface PassFlight {
     dx: PlayerInput['dx'];
     dy: PlayerInput['dy'];
     charge: number;
+    passCharge?: number;
+    placedShot?: boolean;
     expiresAtTick: number;
   };
 }

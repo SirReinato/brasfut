@@ -33,8 +33,6 @@ export const ATHLETE_DRIBBLE_PENALTY = 0.92;
 // Variação máxima da velocidade em unidades de campo por segundo ao quadrado.
 export const ATHLETE_ACCELERATION = 3600;
 export const ATHLETE_BRAKING = 4800;
-export const ATHLETE_TURN_RATE = 4200;
-export const ATHLETE_SPRINT_TURN_RATE = 3300;
 
 // Condução no plano do campo. Distâncias em unidades e velocidades em unidades/s.
 export const DRIBBLE_CONTACT_RADIUS = ATHLETE_RADIUS + BALL_RADIUS;

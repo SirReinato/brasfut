@@ -105,6 +105,7 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
       }
       return false;
     })).toBe(true);
+    await page.waitForTimeout(320);
   } finally {
     await page.keyboard.up('k');
   }
@@ -115,6 +116,35 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   const beforeAltShot = matchInputs.length;
   await page.keyboard.press('x');
   await expect.poll(() => matchInputs.slice(beforeAltShot).filter(input => input.shootCharge > 0)).toHaveLength(1);
+
+  const sendKeys = (keys: Array<[string, string]>) => page.evaluate((events) => {
+    for (const [type, code] of events) window.dispatchEvent(new KeyboardEvent(type, { code }));
+  }, keys);
+
+  const beforePlaced = matchInputs.length;
+  await sendKeys([['keydown', 'KeyK'], ['keyup', 'KeyK'], ['keydown', 'KeyR'], ['keyup', 'KeyR']]);
+  await expect.poll(() => matchInputs.slice(beforePlaced).filter(input => input.shootCharge > 0))
+    .toMatchObject([{ placedShot: true }]);
+
+  const beforeLate = matchInputs.length;
+  await page.keyboard.press('k');
+  await expect.poll(() => matchInputs.slice(beforeLate).filter(input => input.shootCharge > 0))
+    .toMatchObject([{ placedShot: false }]);
+  await page.keyboard.press('r');
+
+  const beforeFake = matchInputs.length;
+  await sendKeys([['keydown', 'KeyK'], ['keyup', 'KeyK'], ['keydown', 'KeyJ'], ['keyup', 'KeyJ']]);
+  await expect.poll(() => matchInputs.slice(beforeFake).filter(input => input.fakeShot)).toHaveLength(1);
+
+  const beforeCancel = matchInputs.length;
+  await sendKeys([
+    ['keydown', 'KeyK'], ['keyup', 'KeyK'], ['keydown', 'KeyE'], ['keydown', 'KeyR'],
+    ['keyup', 'KeyR'], ['keyup', 'KeyE'],
+  ]);
+  await expect.poll(() => matchInputs.slice(beforeCancel).filter(input => input.superCancel)).toHaveLength(1);
+  await page.waitForTimeout(100);
+  expect(matchInputs.slice(beforeLate, beforeFake).filter(input => input.shootCharge > 0)).toHaveLength(1);
+  expect(matchInputs.slice(beforeFake).some(input => input.shootCharge > 0 || input.pass)).toBe(false);
 
   const beforeBlur = matchInputs.length;
   await page.keyboard.down('x');

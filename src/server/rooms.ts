@@ -97,18 +97,32 @@ function sendMsg(ws: WebSocket, msg: ServerToClientMessage): void {
 export class RoomManager {
   private clients = new Map<number, ConnectedClient>();
   private rooms = new Map<string, InternalRoom>();
-  private tickInterval: NodeJS.Timeout | null = null;
+  private tickTimer: NodeJS.Timeout | null = null;
   private tickCounter = 0;
 
   startLoop(): void {
-    if (this.tickInterval) return;
-    this.tickInterval = setInterval(() => this.tick(), 1000 / FIXED_HZ);
+    if (this.tickTimer) return;
+    const epoch = performance.now();
+    let dispatched = 0;
+    const schedule = () => {
+      const deadline = epoch + (dispatched + 1) * 1000 / FIXED_HZ;
+      this.tickTimer = setTimeout(run, Math.max(1, Math.ceil(deadline - performance.now() - 1e-6)));
+    };
+    const run = () => {
+      const due = Math.floor(((performance.now() - epoch) * FIXED_HZ) / 1000 + 1e-6);
+      // Bound the catch-up work after a long process suspension.
+      const steps = Math.min(8, due - dispatched);
+      dispatched = due;
+      for (let i = 0; i < steps; i += 1) this.tick();
+      schedule();
+    };
+    schedule();
   }
 
   stopLoop(): void {
-    if (this.tickInterval) {
-      clearInterval(this.tickInterval);
-      this.tickInterval = null;
+    if (this.tickTimer) {
+      clearTimeout(this.tickTimer);
+      this.tickTimer = null;
     }
   }
 
@@ -570,7 +584,7 @@ export class RoomManager {
     buffer.movement = movement;
     const phase = match.engine.phase;
     const flight = match.engine.ball.passFlight;
-    if (input.switchPlayer && flight && !flight.manualOverride
+    if ((input.switchPlayer || input.superCancel) && flight && !flight.manualOverride
       && (flight.team === 'blue' ? match.blueUserId : match.whiteUserId) === userId) {
       // A escolha manual substitui os comandos que aguardavam este primeiro toque.
       buffer.actions.length = 0;
@@ -578,7 +592,8 @@ export class RoomManager {
       flight.manualOverride = true;
     }
     const acceptsActions = phase === 'playing' || phase === 'corner' || phase === 'goal_kick';
-    const hasAction = input.pass || input.switchPlayer || input.lob || input.tackle || input.shootCharge > 0;
+    const hasAction = input.pass || input.switchPlayer || input.lob || input.tackle
+      || input.fakeShot || input.superCancel || input.shootCharge > 0;
     if (acceptsActions && hasAction && buffer.actions.length < MAX_PENDING_ACTIONS) {
       buffer.actions.push(input);
     }

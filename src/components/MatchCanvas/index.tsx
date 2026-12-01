@@ -111,7 +111,7 @@ export function MatchCanvas({
 }: MatchCanvasProps) {
   const { connected, latestSnapshotsRef, contactsByMatchRef, sendMessage } = useSocket();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const shootChargeRef = useRef(0);
+  const chargeRef = useRef(0);
   const soundRef = useRef<SoundEffects | null>(null);
 
   const [hud, setHud] = useState<HudState>({
@@ -135,8 +135,8 @@ export function MatchCanvas({
     sendMessage({ type: 'match:request_pause', payload: { matchId } });
   }, [matchId, sendMessage]);
 
-  const handleShootChargeChange = useCallback((charge: number) => {
-    shootChargeRef.current = charge;
+  const handleChargeChange = useCallback((charge: number) => {
+    chargeRef.current = charge;
   }, []);
 
   useKeyboardControls({
@@ -144,7 +144,7 @@ export function MatchCanvas({
     paused: hud.phase === 'paused_disconnect' || hud.phase === 'paused_dead_ball',
     onInputChange: handleInputChange,
     onPauseToggle: handlePauseToggle,
-    onShootChargeChange: handleShootChargeChange,
+    onChargeChange: handleChargeChange,
   });
 
   useEffect(() => {
@@ -209,7 +209,7 @@ export function MatchCanvas({
         }
       }
 
-      renderer.render(shootChargeRef.current, controlledTeam, playContact);
+      renderer.render(chargeRef.current, controlledTeam, playContact);
       rafId = requestAnimationFrame(loop);
     };
 

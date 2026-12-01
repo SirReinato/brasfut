@@ -99,7 +99,7 @@ describe('RoomManager (Salas LAN, Solo via WS, Campeonato Paralelo e Desconexão
 
 describe('SIR-250: contatos confirmados', () => {
   it.each(['solo', 'lan'] as const)('entrega os contatos entre snapshots em ordem uma vez (%s)', (mode) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     vi.stubEnv('INITIAL_ADMIN_USER', 'admin');
     vi.stubEnv('INITIAL_ADMIN_PASS', 'admin123');
     const manager = new RoomManager();
@@ -171,7 +171,7 @@ describe('SIR-250: contatos confirmados', () => {
 
 describe('SIR-248: passe e chute de primeira', () => {
   it.each(['pass', 'shot', 'intercepted', 'manual', 'blur'] as const)('resolve o comando preparado na sala (%s)', (scenario) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     vi.stubEnv('INITIAL_ADMIN_USER', 'admin');
     vi.stubEnv('INITIAL_ADMIN_PASS', 'admin123');
     const manager = new RoomManager();
@@ -206,10 +206,11 @@ describe('SIR-248: passe e chute de primeira', () => {
       advance();
       expect(controlled()).toBe('blue_ALA_N');
 
-      send(scenario === 'shot' ? { shootCharge: 0.5, dy: -1 } : { pass: true });
+      send(scenario === 'shot' ? { shootCharge: 0.5, dy: -1 } : { pass: true, passCharge: 0.5 });
       send({});
       advance();
       expect(engine.ball.passFlight?.prepared?.kind).toBe(scenario === 'shot' ? 'shot' : 'pass');
+      if (scenario === 'pass') expect(engine.ball.passFlight?.prepared?.passCharge).toBe(0.5);
       if (scenario === 'manual') {
         send({ pass: true });
         send({ switchPlayer: true });
@@ -236,8 +237,8 @@ describe('SIR-248: passe e chute de primeira', () => {
           expect(engine.ball.vx).toBeLessThan(0);
           expect(Math.hypot(engine.ball.vx, engine.ball.vy)).toBeGreaterThanOrEqual(539);
         } else {
-          expect(engine.ball.vy).toBeCloseTo(-730);
-          expect(engine.ball.vz).toBe(140);
+          expect(engine.ball.vy).toBeCloseTo(-927.1);
+          expect(engine.ball.vz).toBe(57);
           advance();
           expect(engine.ball.y).toBeLessThan(350);
           expect(engine.ball.vz).toBeLessThan(140);
@@ -265,7 +266,7 @@ describe('SIR-248: passe e chute de primeira', () => {
 
 describe('SIR-243: regressão do input entre ticks da SIR-242', () => {
   it('consome cada pressão de J/Z uma vez mesmo com a soltura no mesmo tick', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     vi.stubEnv('INITIAL_ADMIN_USER', 'admin');
     vi.stubEnv('INITIAL_ADMIN_PASS', 'admin123');
     try {
@@ -377,4 +378,31 @@ describe('SIR-243: regressão do input entre ticks da SIR-242', () => {
       vi.unstubAllEnvs();
     }
   });
+});
+
+it.each([0, 24])('SIR-254: mantém 3600 ticks por minuto com atraso inicial de %i ms', (delay) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+  const manager = new RoomManager();
+  const { ws, messages } = createMockSocket();
+  try {
+    manager.handleConnection(ws, makeUser(900, 'Relógio'));
+    manager.handleMessage(900, {
+      type: 'room:create',
+      payload: { name: 'Relógio', durationMinutes: 5, solo: true, team: 'blue' },
+    });
+    const schedule = globalThis.setTimeout;
+    const timer = vi.spyOn(globalThis, 'setTimeout')
+      .mockImplementationOnce((callback, timeout) => schedule(callback, (timeout ?? 0) + delay));
+    try {
+      manager.startLoop();
+    } finally {
+      timer.mockRestore();
+    }
+    vi.advanceTimersByTime(60_000);
+    const snapshots = messages.filter((message) => message.type === 'match:snapshot');
+    expect(snapshots.at(-1)?.payload.snapshot.tick).toBe(3600);
+  } finally {
+    manager.stopLoop();
+    vi.useRealTimers();
+  }
 });

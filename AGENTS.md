@@ -152,13 +152,21 @@ Na comparação da SIR-243, o toque curto e o toque mantido da SIR-242 seleciona
 
 ---
 
-### Aceleração, frenagem e giro
+### Aceleração, frenagem e giro — referência histórica da SIR-244
 
 A SIR-244 limita a variação do vetor de velocidade a cada tick. Os coeficientes em `src/shared/constants.ts` são 3600 unidades de campo/s² para arrancada, 4800 para frenagem, 4200 para giro comum e 3300 para giro em sprint. A direção visual acompanha o movimento. Passe, chute e lançamento com direção explícita usam a mira do comando imediatamente. O carrinho conserva seu impulso e temporização próprios. Humano e IA usam o mesmo movimento.
 
 No giro espelhado da SIR-242, o sprint com bola muda de eixo no tick 7. O motor anterior ia de (307,0; 0) a (0; −307,0) unidades/s no mesmo tick. A SIR-244 chega a (268,1; −38,9) no tick 7 e a (0; −307,0) no tick 14. O deslocamento da bola no tick do giro cai de 34,9 para 5,7 unidades. Sem bola, a velocidade-alvo chega em 4 ticks andando e em 6 no sprint. Soltar a direção em sprint para em 5 ticks, após 8,91 unidades. O giro de 90° andando avança 7,42 unidades na direção anterior, e inverter em sprint exige 14,12.
 
 ---
+
+### Simulação, carga e cortes digitais (SIR-254 a SIR-258)
+
+O servidor agenda os passos de 1/60 s por relógio monotônico, com até oito passos de recuperação por callback. A apresentação usa o relógio dos quadros do navegador e mira 60 FPS. O envio de snapshots segue a cada dois passos. O teste reproduz 3600 ticks em um minuto, diante de 3750 obtidos com o intervalo anterior.
+
+Passe (`J/Z`) e chute (`K/X`) carregam em 200 e 320 ms. A fila mantém a ordem, direção e potência do comando. A aceleração e a frenagem mudam o módulo da velocidade. Um novo comando digital muda o ângulo em um tick. A condução segue por contatos espaçados.
+
+O disparo de chute abre uma janela de 80 ms para pressionar `R` (colocado) ou `J/Z` (corte seco). `R` durante a carga também marca o colocado. O chute forte de fora da área ganha velocidade horizontal e usa impulso vertical menor. Corrida (`E/Shift/Espaço`) junto com `R` cancela a assistência e o toque preparado, mantendo o cursor no receptor. Perda de foco limpa cargas e janela pendente.
 
 ### Condução por toques
 
@@ -353,7 +361,7 @@ brasFut/
 1. **Times:** Apenas dois times na v1 — **Azul Escuro** (`#0b2545`) e **Branco** (`#f8f9fa`).
 2. **Formato 5x5 e Regras de Rua:** Sem impedimento, sem faltas/cartões/pênaltis, **paredão lateral sólido** (sem lateral) e **linha de fundo aberta** (gol, escanteio com timer de 6 s ou tiro de meta com cobrança automática em 2 s).
 3. **Duração:** Selecionável entre **5, 7 ou 10 minutos** (dois tempos com troca de lado).
-4. **Controles (v1):** Apenas teclado na partida (`WASD`/Setas + `J/Z` passe/troca, `Q/Tab` troca de jogador sem a bola, `K/X` chute com barra de força, `L/C` lançamento/carrinho, `Shift/Espaço` corrida, `P/Escape` pausa). Controle USB fica para fase futura.
+4. **Controles (v1):** Apenas teclado na partida (`WASD`/Setas + `J/Z` passe/troca, `Q/Tab` troca de jogador sem a bola, `K/X` chute com barra de força, `L/C` lançamento/carrinho, `E/Shift/Espaço` corrida, `R` modificador, `P/Escape` pausa). Controle USB fica para fase futura.
 5. **Campeonato com Rodadas Paralelas (3 a 5 jogadores):**
    * 3 jogadores: 3 rodadas (1 jogo + 1 folga).
    * 4 jogadores: 3 rodadas (**2 jogos simultâneos**, ninguém parado).
@@ -455,3 +463,8 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-250:** Contatos confirmados entre snapshots orientam som, trajetória e cursor no Canvas. Sequências verificadas em Solo, LAN e espectador. |
 | 2026-12-01 | Agente IA | **SIR-251:** Comparação de desempenho em Solo, LAN e espectador e verificação Playwright da reprodução única do áudio. Avaliação jogada do candidato pendente. |
 | 2026-12-01 | Agente IA | **SIR-253:** Tiro de meta com cobrança automática em 2 s e teste de expiração no tick 120. O escanteio usa 6 s. |
+| 2026-12-01 | Agente IA | **SIR-254:** Relógio monotônico em passos fixos e apresentação limitada a 60 FPS. |
+| 2026-12-01 | Agente IA | **SIR-255:** Potência de passe e chute no teclado, com barra de carga e preservação do primeiro toque. |
+| 2026-12-01 | Agente IA | **SIR-256:** Cortes digitais imediatos em oito direções e verificação espelhada da condução. |
+| 2026-12-01 | Agente IA | **SIR-257:** Finalizações de longa distância e chute colocado com janela de modificador. |
+| 2026-12-01 | Agente IA | **SIR-258:** Super Cancel e corte seco de chute, com tratamento de fila e testes de teclado. |

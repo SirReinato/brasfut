@@ -334,7 +334,7 @@ describe('SIR-244: aceleração e frenagem em oito direções', () => {
     expect(speed()).toBeCloseTo(235);
   });
 
-  it('usa o novo comando para mirar o passe enquanto o corpo ainda gira', () => {
+  it('usa o novo comando para mirar o passe no mesmo tick do giro', () => {
     const state = createInitialMatchState('sir-244-aim', 'pvp_1v1', 5);
     state.phase = 'playing';
     Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 400, y: 350, vx: 300 });
@@ -382,8 +382,8 @@ describe('SIR-244: aceleração e frenagem em oito direções', () => {
       walkTravel = Math.max(walkTravel, walking.athlete.x - walkStart);
       sprintTravel = Math.max(sprintTravel, sprinting.athlete.x - sprintStart);
     }
-    expect(walkTravel).toBeGreaterThan(0);
-    expect(sprintTravel).toBeGreaterThan(walkTravel);
+    expect(walkTravel).toBe(0);
+    expect(sprintTravel).toBe(0);
     expect(sprinting.athlete.vx).toBeCloseTo(-333.7);
 
     const beforeBrake = sprinting.athlete.x;
@@ -878,7 +878,7 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
       if (play === 'giro de 90°') {
         const before = result.frames[5];
         const after = result.frames[6];
-        expect(Math.abs(after.velocity.x)).toBeGreaterThan(0);
+        expect(Math.abs(after.velocity.x)).toBe(0);
         expect(after.velocity.y).toBeLessThan(0);
         expect(Math.hypot(after.ball.x - before.ball.x, after.ball.y - before.ball.y)).toBeLessThan(4);
         expect(after.ball.vy).toBe(0);
@@ -914,4 +914,69 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
       }
     }
   });
+});
+
+it('SIR-255: a carga aumenta a velocidade do passe', () => {
+  const passSpeed = (passCharge: number) => {
+    const state = createInitialMatchState('charged-pass', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    Object.assign(state.ball, { ownerId: 'blue_ATA', x: 520, y: 350 });
+    stepMatch(state, { blue_ATA: { pass: true, passCharge, dx: 1 } }, FIXED_DT);
+    expect(state.contacts.map(({ kind }) => kind)).toEqual(['pass']);
+    return Math.hypot(state.ball.vx, state.ball.vy);
+  };
+  expect(passSpeed(1)).toBeGreaterThan(passSpeed(0.5));
+  expect(passSpeed(0.5)).toBeGreaterThan(passSpeed(0.2));
+});
+
+it.each([false, true])('SIR-257: chute colocado distinto na longa distância (%s)', (mirrored) => {
+  const fire = (placedShot = false) => {
+    const state = createInitialMatchState('long-shot', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    state.attackSideFlipped = mirrored;
+    const x = mirrored ? 680 : 520;
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x, y: 310 });
+    Object.assign(state.ball, { ownerId: 'blue_ATA', x, y: 310 });
+    stepMatch(state, { blue_ATA: { shootCharge: 1, dx: mirrored ? -1 : 1, placedShot } }, FIXED_DT);
+    expect(state.contacts.map(({ kind }) => kind)).toEqual(['shot']);
+    return state.ball;
+  };
+  const driven = fire();
+  const placed = fire(true);
+  expect(Math.abs(driven.vx)).toBeGreaterThan(1000);
+  expect(placed.vz).toBeGreaterThan(driven.vz);
+  expect(Math.abs(placed.vx)).toBeLessThan(Math.abs(driven.vx));
+  expect(placed.vy).toBeGreaterThan(driven.vy);
+});
+
+it('SIR-258: Super Cancel mantém o cursor e cancela o chute de primeira', () => {
+  const state = createInitialMatchState('super-cancel', 'pvp_1v1', 5);
+  state.phase = 'playing';
+  const receiver = state.athletes.find(({ id }) => id === 'blue_ATA')!;
+  receiver.isControlled = true;
+  Object.assign(state.ball, {
+    x: receiver.x + 75, y: receiver.y, vx: -400, ownerId: null,
+    passFlight: {
+      team: 'blue', passerId: 'blue_DEF', receiverId: receiver.id,
+      passerX: 200, passerY: 350, targetX: receiver.x + 50, targetY: receiver.y,
+      expiresAtTick: 60, prepared: { kind: 'shot', dx: 1, dy: 0, charge: 1, expiresAtTick: 18 },
+    },
+  });
+  const startX = receiver.x;
+  stepMatch(state, { [receiver.id]: { sprint: true, superCancel: true } }, FIXED_DT);
+  expect(receiver.x).toBe(startX);
+  expect(receiver.isControlled).toBe(true);
+  expect(state.ball.passFlight?.prepared).toBeUndefined();
+});
+
+it('SIR-258: a finta muda o eixo sem soltar a bola', () => {
+  const state = createInitialMatchState('fake-shot', 'pvp_1v1', 5);
+  state.phase = 'playing';
+  const athlete = state.athletes.find(({ id }) => id === 'blue_ATA')!;
+  Object.assign(athlete, { vx: 235, vy: 0 });
+  Object.assign(state.ball, { ownerId: athlete.id, x: athlete.x, y: athlete.y });
+  stepMatch(state, { [athlete.id]: { shootCharge: 1, fakeShot: true, dy: -1 } }, FIXED_DT);
+  expect(state.contacts.some(({ kind }) => kind === 'shot' || kind === 'pass')).toBe(false);
+  expect(state.ball.ownerId).toBe(athlete.id);
+  expect(athlete.vy).toBeLessThan(0);
 });

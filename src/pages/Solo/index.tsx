@@ -168,12 +168,14 @@ export function Solo() {
         <ControlesBoxStl>
           <strong>Controles (Teclado):</strong>
           <br />
-          Mover: <code>W A S D</code> ou <code>Setas</code> · Passe: <code>J</code> ou{' '}
+          Mover: <code>W A S D</code> ou <code>Setas</code> · Passe (segurar p/ força): <code>J</code> ou{' '}
           <code>Z</code> · Trocar Jogador (sem bola): <code>Q</code>, <code>Tab</code> ou{' '}
           <code>J</code> · Chute (segurar p/ força): <code>K</code> ou <code>X</code>
           <br />
-          Lançamento/Carrinho: <code>L</code> ou <code>C</code> · Corrida: <code>Shift</code> ou{' '}
+          Lançamento/Carrinho: <code>L</code> ou <code>C</code> · Corrida: <code>E</code>, <code>Shift</code> ou{' '}
           <code>Espaço</code> · Pausa (bola parada): <code>P</code> ou <code>Esc</code>
+          <br />
+          Chute colocado: chute + <code>R</code> · Super Cancel: corrida + <code>R</code> · Corte seco: chute + passe
         </ControlesBoxStl>
       </SetupCardStl>
     </SoloWrapperStl>

@@ -29,16 +29,19 @@ Copie `.env.example` para `.env.local` (desenvolvimento) ou `.env` (Docker).
 ## Controles (Teclado)
 
 - **Mover:** `W A S D` ou `Setas`
-- **Passe / Trocar (sem bola):** `J` ou `Z`
+- **Passe (segurar para força) / Trocar (sem bola):** `J` ou `Z`
 - **Trocar Jogador (sem bola):** `Q` ou `Tab`
 - **Chute (segurar para força):** `K` ou `X`
 - **Lançamento / Carrinho:** `L` ou `C`
-- **Corrida:** `Shift` ou `Espaço`
+- **Corrida:** `E`, `Shift` ou `Espaço`
+- **Chute colocado:** toque `R` durante a carga de chute ou até 80 ms após soltar
+- **Super Cancel:** pressione corrida e `R` juntos para cancelar o toque preparado e assumir o movimento do receptor
+- **Corte seco:** pressione `J/Z` enquanto carrega o chute ou até 80 ms após soltar e indique o lado do corte
 - **Pausa (bola parada):** `P` ou `Esc`
 
-Toques rápidos em passe, troca, lançamento e carrinho são registrados na pressão da tecla. O chute é registrado ao soltar. Segurar uma tecla de ação enquanto muda a direção gera um único comando. Ao perder o foco, o jogo cancela comandos pendentes e a carga do chute.
+Passe e chute usam a duração da tecla para definir a força. As barras enchem em 200 ms e 320 ms, respectivamente. Troca dedicada, lançamento e carrinho são registrados na pressão. Soltar o chute abre uma janela de 80 ms para o colocado ou o corte seco. Ao perder o foco, o jogo cancela a carga e os comandos pendentes.
 
-O atleta reage no primeiro passo e acelera até a velocidade de corrida. Frear e inverter em sprint exigem espaço. Uma direção pressionada junto ao passe, chute ou lançamento orienta a ação imediatamente durante o giro.
+O atleta acelera em linha reta. Ao mudar de direção, corta para um dos oito ângulos no próximo passo. Soltar o direcional aciona a frenagem. O chute forte de fora da área é mais rápido e baixo. O colocado busca o gol com uma trajetória mais alta e menor velocidade.
 
 Andando, o atleta mantém a bola perto com toques curtos. Em sprint, adianta a bola, o que dá ao adversário a chance de interceptar sem carrinho. Solte a direção para amortecer a bola se ela estiver ao alcance. Se o toque já a levou adiante, alcance-a para recuperar a posse.
 
@@ -46,7 +49,7 @@ Em `J/Z`, a assistência serve ao pé de um colega parado ou à frente de quem c
 
 Na recepção da bola, deixe a direção neutra para amortecer ou pressione a direção desejada para orientar o primeiro toque do atleta controlado. Uma bola forte pode escapar, especialmente ao mudar sua trajetória contra o movimento.
 
-O cursor acompanha o receptor de um passe assistido. Durante a viagem da bola, use a direção para ajustar a recepção, `J/Z` para preparar um passe de primeira ou solte `K/X` para preparar um chute de primeira com a carga acumulada. Sem direção, o passe de primeira mira no passador. Use `Q/Tab` para cancelar o toque preparado e escolher outro atleta.
+O cursor acompanha o receptor de um passe assistido. Durante a viagem da bola, use a direção para ajustar a recepção, solte `J/Z` para preparar um passe de primeira ou solte `K/X` para preparar um chute de primeira com a carga acumulada. Sem direção, o passe de primeira mira no passador. Use `Q/Tab` para cancelar o toque preparado e escolher outro atleta, ou combine corrida e `R` para cancelar a assistência mantendo o receptor ativo.
 
 O áudio acompanha os contatos confirmados da bola, inclusive no modo espectador. Clique ou pressione uma tecla na página para liberar o áudio no navegador.
 
@@ -70,6 +73,6 @@ A câmera lateral acompanha a posição da bola no gramado. O enquadramento cobr
 
 Os atletas usam o atlas original em `public/art/athletes.png`. O Vite inclui o PNG no build e a imagem Docker inclui `public/` na etapa de compilação.
 
-O triângulo amarelo identifica o atleta ativo. O anel tracejado indica o candidato a Q/Tab quando o time está sem a bola. Acima do atleta ativo ficam o fôlego e, ao segurar K/X, a carga de chute.
+O triângulo amarelo identifica o atleta ativo. O anel tracejado indica o candidato a Q/Tab quando o time está sem a bola. Acima do atleta ativo ficam o fôlego e, ao segurar J/Z ou K/X, a carga da ação.
 
 O Playwright também verifica os comandos Q/Tab, a barra de carga e a entrada no Modo Solo em viewport de 390 px com o atlas indisponível. As medições da apresentação 2.5D estão na seção da SIR-241 do AGENTS.md.
