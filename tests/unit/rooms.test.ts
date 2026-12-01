@@ -161,7 +161,8 @@ describe('SIR-248: passe e chute de primeira', () => {
         expect(engine.ball.passFlight?.prepared).toBeUndefined();
         if (scenario === 'pass') {
           expect(controlled()).toBe('blue_ATA');
-          expect(engine.ball.vx).toBeLessThan(-500);
+          expect(engine.ball.vx).toBeLessThan(0);
+          expect(Math.hypot(engine.ball.vx, engine.ball.vy)).toBeGreaterThanOrEqual(539);
         } else {
           expect(engine.ball.vy).toBeCloseTo(-730);
           expect(engine.ball.vz).toBe(140);

@@ -1,7 +1,12 @@
 import {
+  ATHLETE_BASE_SPEED,
   ATHLETE_RADIUS,
+  BALL_RADIUS,
+  DRIBBLE_CONTACT_RADIUS,
+  FIXED_DT,
   GOAL_Y_MAX,
   GOAL_Y_MIN,
+  PASS_ASSIST_MAX_TICKS,
   PENALTY_AREA_WIDTH,
   PENALTY_AREA_Y_MAX,
   PENALTY_AREA_Y_MIN,
@@ -15,7 +20,7 @@ import type {
   PlayerInput,
   TeamSide,
 } from '../types.js';
-import { getAttackDirection } from './physics.js';
+import { clampInput, getAttackDirection, rollingDistance } from './physics.js';
 
 const ANCHOR_X: Record<AthleteRole, number> = {
   GK: 55,
@@ -70,6 +75,80 @@ function findForwardMate(carrier: AthleteState, athletes: AthleteState[], attack
   return best;
 }
 
+function laneClearance(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  opponents: AthleteState[],
+): number {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const lengthSquared = dx * dx + dy * dy;
+  return opponents.reduce((clearance, opponent) => {
+    const projection = lengthSquared === 0 ? 0 : ((opponent.x - from.x) * dx + (opponent.y - from.y) * dy) / lengthSquared;
+    const t = Math.max(0, Math.min(1, projection));
+    return Math.min(clearance, Math.hypot(opponent.x - from.x - dx * t, opponent.y - from.y - dy * t));
+  }, 120);
+}
+
+function findSupport(
+  owner: AthleteState,
+  candidates: AthleteState[],
+  opponents: AthleteState[],
+  attackDir: 1 | -1,
+) {
+  if (opponents.every((a) => Math.hypot(a.x - owner.x, a.y - owner.y) > 95)) return;
+  let best: { athlete: AthleteState; x: number; y: number; score: number } | undefined;
+  for (const offset of [-80, 80]) {
+    const x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, owner.x + attackDir * 42));
+    const y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, owner.y + offset));
+    const clearance = laneClearance(owner, { x, y }, opponents);
+    for (const athlete of candidates) {
+      if (athlete.id === owner.id) continue;
+      const distance = Math.hypot(athlete.x - x, athlete.y - y);
+      if (distance > 180) continue;
+      const score = clearance * 2 - distance;
+      if (!best || score > best.score || (score === best.score && athlete.id < best.athlete.id)) {
+        best = { athlete, x, y, score };
+      }
+    }
+  }
+  return best;
+}
+
+function planInterception(state: MatchEngineState, candidates: AthleteState[]) {
+  const { ball, tick } = state;
+  const flight = ball.passFlight;
+  if (!flight) return;
+  const speed = Math.hypot(ball.vx, ball.vy);
+  if (speed === 0) return;
+
+  const remainingTicks = Math.min(PASS_ASSIST_MAX_TICKS, flight.expiresAtTick - tick);
+  for (let frames = 1; frames <= remainingTicks; frames++) {
+    const distance = rollingDistance(speed, frames);
+    const x = ball.x + ball.vx / speed * distance;
+    const y = ball.y + ball.vy / speed * distance;
+    if (x < 0 || x > PITCH_WIDTH || y < BALL_RADIUS || y > PITCH_HEIGHT - BALL_RADIUS) break;
+    const reach = DRIBBLE_CONTACT_RADIUS + ATHLETE_BASE_SPEED * FIXED_DT * frames;
+    let best: { athlete: AthleteState; distance: number } | undefined;
+    for (const athlete of candidates) {
+      const gap = Math.hypot(athlete.x - x, athlete.y - y);
+      if (gap > reach) continue;
+      if (!best || gap < best.distance || (gap === best.distance && athlete.id < best.athlete.id)) {
+        best = { athlete, distance: gap };
+      }
+    }
+    if (best) return { id: best.athlete.id, x, y };
+  }
+}
+
+function moveTo(athlete: AthleteState, x: number, y: number, threshold = 8): PlayerInput {
+  return {
+    ...clampInput(undefined),
+    dx: toAxis(x - athlete.x, threshold),
+    dy: toAxis(y - athlete.y, threshold),
+  };
+}
+
 export function computeAiInputs(
   state: MatchEngineState,
   team: TeamSide,
@@ -83,14 +162,18 @@ export function computeAiInputs(
   const teamAthletes = state.athletes.filter((a) => a.team === team);
   const opponents = state.athletes.filter((a) => a.team !== team);
   const owner = state.athletes.find((a) => a.id === state.ball.ownerId) ?? null;
-  const teamHasBall = owner?.team === team;
+  const flight = state.ball.passFlight;
+  const ownFlight = flight?.team === team ? flight : undefined;
+  const teamHasBall = owner?.team === team || ownFlight !== undefined;
 
   // Define qual jogador de linha da IA pressiona a bola
   const outfieldAi = teamAthletes.filter(
     (a) => a.role !== 'GK' && (!skipControlledAthlete || !a.isControlled),
   );
-  let presserId: string | null = null;
-  if (!teamHasBall && outfieldAi.length > 0) {
+  const support = owner?.team === team ? findSupport(owner, outfieldAi, opponents, attackDir) : undefined;
+  const interception = teamHasBall ? undefined : planInterception(state, outfieldAi);
+  let presserId = interception?.id ?? null;
+  if (!teamHasBall && !interception && outfieldAi.length > 0) {
     let minDist = Infinity;
     for (const a of outfieldAi) {
       const d = Math.hypot(a.x - state.ball.x, a.y - state.ball.y);
@@ -176,7 +259,7 @@ export function computeAiInputs(
       }
 
       if (nearestOppDist < 65) {
-        const mate = findForwardMate(athlete, state.athletes, attackDir);
+        const mate = support?.athlete ?? findForwardMate(athlete, state.athletes, attackDir);
         if (mate) {
           result[athlete.id] = {
             dx: toAxis(mate.x - athlete.x),
@@ -203,7 +286,29 @@ export function computeAiInputs(
       continue;
     }
 
-    // Jogador que pressiona a bola
+    if (ownFlight?.receiverId === athlete.id) {
+      result[athlete.id] = moveTo(athlete, ownFlight.targetX, ownFlight.targetY);
+      continue;
+    }
+
+    if (ownFlight?.passerId === athlete.id) {
+      const advance = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, ownFlight.passerX + attackDir * 42));
+      const target = { x: advance, y: ownFlight.passerY };
+      result[athlete.id] = laneClearance(athlete, target, opponents) > DRIBBLE_CONTACT_RADIUS
+        ? moveTo(athlete, target.x, target.y) : clampInput(undefined);
+      continue;
+    }
+
+    if (support?.athlete.id === athlete.id) {
+      result[athlete.id] = moveTo(athlete, support.x, support.y);
+      continue;
+    }
+
+    // Jogador que pressiona a bola ou contesta a linha do passe.
+    if (athlete.id === interception?.id) {
+      result[athlete.id] = moveTo(athlete, interception.x, interception.y, 4);
+      continue;
+    }
     if (athlete.id === presserId) {
       const distToBall = Math.hypot(state.ball.x - athlete.x, state.ball.y - athlete.y);
       const canTackle = owner !== null && distToBall < 48 && athlete.tackleCooldown <= 0;

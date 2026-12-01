@@ -681,6 +681,44 @@ describe('SIR-247: primeiro domínio', () => {
   });
 });
 
+describe('SIR-249: apoio e cobertura no 5x5', () => {
+  it.each([false, true])('abre uma linha de tabela e mantém a cobertura (espelhado: %s)', (mirrored) => {
+    const state = createInitialMatchState('sir-249', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    state.attackSideFlipped = mirrored;
+    resetPositionsForKickoff(state);
+    const side = mirrored ? -1 : 1;
+    const x = (value: number) => mirrored ? PITCH_WIDTH - value : value;
+    const player = (id: string) => state.athletes.find((athlete) => athlete.id === id)!;
+    Object.assign(player('blue_ATA'), { x: x(400), y: 350 });
+    Object.assign(player('blue_ALA_N'), { x: x(430), y: 405 });
+    Object.assign(player('white_DEF'), { x: x(438), y: 350 });
+    Object.assign(state.ball, { x: x(400), y: 350, ownerId: 'blue_ATA' });
+
+    const attacking = computeAiInputs(state, 'blue', true);
+    expect(attacking.blue_ATA).toBeUndefined();
+    expect(attacking.blue_ALA_N.dy).toBe(1);
+    expect(attacking.blue_ALA_S.dy).not.toBe(-1);
+
+    stepMatch(state, { ...attacking, blue_ATA: { dx: side, dy: 1, pass: true } }, FIXED_DT);
+    expect(state.ball.passFlight?.receiverId).toBe('blue_ALA_N');
+    Object.assign(player('white_DEF'), { y: 315 });
+    const afterPass = computeAiInputs(state, 'blue', true);
+    expect(afterPass.blue_ALA_N).toBeUndefined();
+    expect(afterPass.blue_ATA.dx).toBe(side);
+    expect(afterPass.blue_ATA.dy).toBe(0);
+
+    Object.assign(player('white_DEF'), { x: x(415), y: 378 });
+    const defending = computeAiInputs(state, 'white', false);
+    expect(defending.white_DEF.dy).toBe(-1);
+    expect(defending.white_ALA_N.dy).not.toBe(1);
+    for (let tick = 0; tick < 12 && !state.ball.reception; tick++) {
+      stepMatch(state, computeAiInputs(state, 'white', false), FIXED_DT);
+    }
+    expect(state.ball.reception?.athleteId).toBe('white_DEF');
+  });
+});
+
 describe('SIR-248: validade do comando preparado', () => {
   it('preserva a escolha manual mesmo quando o receptor domina normalmente', () => {
     const state = createInitialMatchState('sir-248-manual', 'pvp_1v1', 5);

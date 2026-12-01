@@ -196,6 +196,12 @@ Na tabela espelhada da SIR-242, o cursor chega ao ala no tick 1. O comando do ti
 
 ---
 
+### Apoio e cobertura da IA
+
+A SIR-249 abre um apoio diagonal quando o portador está pressionado. A IA escolhe um atleta de linha pelo espaço da faixa de passe e pela distância até a posição de apoio. Durante o passe aliado, o receptor da IA procura o ponto previsto, e o passador avança até 42 unidades a partir da origem se a linha estiver livre. A defesa projeta a rolagem e envia um atleta à primeira posição alcançável. Os outros preservam a cobertura de seus papéis. A seleção respeita o atleta sob comando humano e a área do goleiro.
+
+---
+
 ## 2. Stack técnica
 
 | Camada | Tecnologia | Observações |
@@ -431,3 +437,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-246:** Passe rasteiro ao pé e antecipação limitada para colegas em corrida. Cone direcional, passe livre e interceptação verificados nos lances espelhados da SIR-242. |
 | 2026-12-01 | Agente IA | **SIR-247:** Primeiro domínio amortecido, orientado ou com sobra conforme o contato. Lançamento e disputa simultânea da SIR-242 verificados com as ordens normal e invertida. |
 | 2026-12-01 | Agente IA | **SIR-248:** Controle antecipado em passe, devolução e chute de primeira, janela do comando e cancelamento por interceptação ou troca manual. |
+| 2026-12-01 | Agente IA | **SIR-249:** Apoio diagonal, continuidade do passador, interceptação projetada e cobertura por função, verificados em 2 contra 1 espelhado no 5x5. |

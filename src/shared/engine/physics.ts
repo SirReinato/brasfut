@@ -250,6 +250,10 @@ function switchControlledAthlete(athletes: AthleteState[], team: TeamSide, ballX
   setControlledAthlete(athletes, team, target.id);
 }
 
+export function rollingDistance(speed: number, ticks: number): number {
+  return speed * FIXED_DT * (1 - GROUND_FRICTION ** ticks) / (1 - GROUND_FRICTION);
+}
+
 function predictPassReceiver(
   state: MatchEngineState,
   receiver: AthleteState,
@@ -296,7 +300,7 @@ function findBestPassTarget(
     const predicted = predictPassReceiver(state, mate, input, speed);
     const targetX = predicted.x - ball.x;
     const targetY = predicted.y - ball.y;
-    const maxRoll = speed * FIXED_DT * (1 - GROUND_FRICTION ** PASS_RECEIVER_FLIGHT_TICKS) / (1 - GROUND_FRICTION);
+    const maxRoll = rollingDistance(speed, PASS_RECEIVER_FLIGHT_TICKS);
     if (Math.hypot(targetX, targetY) > maxRoll + DRIBBLE_CONTACT_RADIUS) continue;
     const direction = normalize(targetX, targetY);
     const alignment = direction.nx * aim.nx + direction.ny * aim.ny;
@@ -432,6 +436,8 @@ function handleBallActions(
       state.ball.passFlight = {
         team: owner.team,
         passerId: owner.id,
+        passerX: owner.x,
+        passerY: owner.y,
         receiverId: target.receiver.id,
         targetX: target.x,
         targetY: target.y,

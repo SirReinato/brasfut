@@ -73,6 +73,8 @@ export interface BallReception {
 export interface PassFlight {
   team: TeamSide;
   passerId: string;
+  passerX: number;
+  passerY: number;
   receiverId: string;
   targetX: number;
   targetY: number;
