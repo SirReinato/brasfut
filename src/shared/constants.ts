@@ -1,0 +1,55 @@
+export const PITCH_WIDTH = 1200;
+export const PITCH_HEIGHT = 700;
+
+export const GOAL_Y_MIN = 270;
+export const GOAL_Y_MAX = 430;
+export const GOAL_HEIGHT_Z = 45;
+
+export const TEAM_COLORS = {
+  blue: '#0b2545',
+  white: '#f8f9fa',
+} as const;
+
+export const ALLOWED_DURATIONS = [5, 7, 10] as const;
+
+export const FIXED_HZ = 60;
+export const FIXED_DT = 1 / FIXED_HZ;
+export const SNAPSHOT_HZ = 30;
+
+export const SIDE_WALL_RESTITUTION = 0.82;
+export const GROUND_FRICTION = 0.96;
+export const AIR_FRICTION = 0.99;
+export const GRAVITY_Z = 980;
+export const BALL_BOUNCE_Z = 0.55;
+export const BALL_RADIUS = 10;
+export const ATHLETE_RADIUS = 16;
+
+export const ATHLETE_BASE_SPEED = 235;
+export const ATHLETE_SPRINT_MULTIPLIER = 1.42;
+export const ATHLETE_DRIBBLE_PENALTY = 0.92;
+
+export const STAMINA_MAX = 100;
+export const STAMINA_DRAIN_PER_SEC = 28;
+export const STAMINA_REGEN_PER_SEC = 18;
+
+export const TACKLE_SPEED = 460;
+export const TACKLE_DURATION_SEC = 0.28;
+export const TACKLE_COOLDOWN_SEC = 1.2;
+export const TACKLE_KNOCKBACK = 140;
+
+export const PASS_SPEED = 540;
+export const LOB_SPEED_XY = 430;
+export const LOB_SPEED_Z = 340;
+export const SHOT_MIN_SPEED = 520;
+export const SHOT_MAX_SPEED = 940;
+export const SHOT_MAX_Z = 280;
+
+export const GOAL_CELEBRATION_SEC = 2.5;
+export const HALFTIME_SEC = 5;
+export const SET_PIECE_TIMER_SEC = 6;
+export const PAUSE_DEAD_BALL_TIMEOUT_SEC = 90;
+export const PAUSE_DISCONNECT_TIMEOUT_SEC = 120;
+
+export const MAX_ROOMS = 10;
+export const MAX_ROOM_PLAYERS = 5;
+export const MAX_ROOM_NAME = 32;

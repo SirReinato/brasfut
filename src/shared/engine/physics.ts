@@ -1,0 +1,580 @@
+import {
+  AIR_FRICTION,
+  ATHLETE_BASE_SPEED,
+  ATHLETE_DRIBBLE_PENALTY,
+  ATHLETE_RADIUS,
+  ATHLETE_SPRINT_MULTIPLIER,
+  BALL_BOUNCE_Z,
+  BALL_RADIUS,
+  GOAL_CELEBRATION_SEC,
+  GOAL_HEIGHT_Z,
+  GOAL_Y_MAX,
+  GOAL_Y_MIN,
+  GRAVITY_Z,
+  GROUND_FRICTION,
+  HALFTIME_SEC,
+  LOB_SPEED_XY,
+  LOB_SPEED_Z,
+  PASS_SPEED,
+  PAUSE_DEAD_BALL_TIMEOUT_SEC,
+  PITCH_HEIGHT,
+  PITCH_WIDTH,
+  SET_PIECE_TIMER_SEC,
+  SHOT_MAX_SPEED,
+  SHOT_MAX_Z,
+  SHOT_MIN_SPEED,
+  SIDE_WALL_RESTITUTION,
+  STAMINA_DRAIN_PER_SEC,
+  STAMINA_MAX,
+  STAMINA_REGEN_PER_SEC,
+  TACKLE_COOLDOWN_SEC,
+  TACKLE_DURATION_SEC,
+  TACKLE_KNOCKBACK,
+  TACKLE_SPEED,
+} from '../constants.js';
+import type {
+  AllowedDuration,
+  AthleteRole,
+  AthleteState,
+  MatchEngineState,
+  MatchMode,
+  MatchPhase,
+  MatchSnapshot,
+  PlayerInput,
+  TeamSide,
+} from '../types.js';
+
+const ROLES: AthleteRole[] = ['GK', 'DEF', 'ALA_N', 'ALA_S', 'ATA'];
+
+const BASE_POSITIONS: Record<AthleteRole, { x: number; y: number }> = {
+  GK: { x: 60, y: 350 },
+  DEF: { x: 240, y: 350 },
+  ALA_N: { x: 400, y: 165 },
+  ALA_S: { x: 400, y: 535 },
+  ATA: { x: 520, y: 350 },
+};
+
+export function clampInput(raw: Partial<PlayerInput> | undefined): PlayerInput {
+  const clampAxis = (v: unknown): -1 | 0 | 1 => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n === 0) return 0;
+    return n > 0 ? 1 : -1;
+  };
+  const rawCharge = Number(raw?.shootCharge ?? 0);
+  const shootCharge = Number.isFinite(rawCharge) ? Math.max(0, Math.min(1, rawCharge)) : 0;
+
+  return {
+    dx: clampAxis(raw?.dx),
+    dy: clampAxis(raw?.dy),
+    pass: Boolean(raw?.pass),
+    shootCharge,
+    lob: Boolean(raw?.lob),
+    sprint: Boolean(raw?.sprint),
+    tackle: Boolean(raw?.tackle),
+  };
+}
+
+export function getAttackDirection(team: TeamSide, attackSideFlipped: boolean): 1 | -1 {
+  const normal: 1 | -1 = team === 'blue' ? 1 : -1;
+  return attackSideFlipped ? ((normal * -1) as 1 | -1) : normal;
+}
+
+function createTeamAthletes(team: TeamSide, attackSideFlipped: boolean): AthleteState[] {
+  const dir = getAttackDirection(team, attackSideFlipped);
+  return ROLES.map((role) => {
+    const base = BASE_POSITIONS[role];
+    const x = dir === 1 ? base.x : PITCH_WIDTH - base.x;
+    return {
+      id: `${team}_${role}`,
+      team,
+      role,
+      x,
+      y: base.y,
+      vx: 0,
+      vy: 0,
+      dirX: dir,
+      dirY: 0,
+      stamina: STAMINA_MAX,
+      tackleTimer: 0,
+      tackleCooldown: 0,
+      isControlled: role === 'ATA',
+    };
+  });
+}
+
+export function resetPositionsForKickoff(state: MatchEngineState): void {
+  const blue = createTeamAthletes('blue', state.attackSideFlipped);
+  const white = createTeamAthletes('white', state.attackSideFlipped);
+  state.athletes = [...blue, ...white];
+  state.ball = {
+    x: PITCH_WIDTH / 2,
+    y: PITCH_HEIGHT / 2,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    ownerId: null,
+    lastTouchTeam: null,
+  };
+}
+
+export function createInitialMatchState(
+  matchId: string,
+  mode: MatchMode,
+  durationMinutes: AllowedDuration,
+): MatchEngineState {
+  const state: MatchEngineState = {
+    matchId,
+    mode,
+    durationMinutes,
+    tick: 0,
+    phase: 'kickoff',
+    phaseBeforePause: null,
+    half: 1,
+    clockSeconds: 0,
+    scoreBlue: 0,
+    scoreWhite: 0,
+    maxDeficitBlue: 0,
+    maxDeficitWhite: 0,
+    ball: { x: PITCH_WIDTH / 2, y: PITCH_HEIGHT / 2, z: 0, vx: 0, vy: 0, vz: 0, ownerId: null, lastTouchTeam: null },
+    athletes: [],
+    setPieceTeam: null,
+    setPieceCornerTop: true,
+    setPieceTimer: 0,
+    phaseTimer: 0.6,
+    pauseRequestedBy: null,
+    pausedReason: null,
+    pausedTimer: 0,
+    kickoffTeam: 'blue',
+    attackSideFlipped: false,
+  };
+  resetPositionsForKickoff(state);
+  return state;
+}
+
+export function togglePauseRequest(state: MatchEngineState, userId: number): void {
+  if (state.phase === 'paused_dead_ball') {
+    resumeFromDeadBallPause(state);
+    return;
+  }
+  if (state.pauseRequestedBy === userId) {
+    state.pauseRequestedBy = null;
+  } else {
+    state.pauseRequestedBy = userId;
+  }
+}
+
+export function resumeFromDeadBallPause(state: MatchEngineState): void {
+  if (state.phase !== 'paused_dead_ball') return;
+  state.phase = state.phaseBeforePause ?? 'playing';
+  state.phaseBeforePause = null;
+  state.pausedReason = null;
+  state.pausedTimer = 0;
+  state.pauseRequestedBy = null;
+}
+
+function enterDeadBallPhase(state: MatchEngineState, nextPhase: MatchPhase): void {
+  if (state.pauseRequestedBy !== null) {
+    state.phaseBeforePause = nextPhase;
+    state.phase = 'paused_dead_ball';
+    state.pausedReason = 'Pausa solicitada em bola parada';
+    state.pausedTimer = PAUSE_DEAD_BALL_TIMEOUT_SEC;
+    state.pauseRequestedBy = null;
+  } else {
+    state.phase = nextPhase;
+  }
+}
+
+function normalize(dx: number, dy: number): { nx: number; ny: number } {
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return { nx: 0, ny: 0 };
+  return { nx: dx / len, ny: dy / len };
+}
+
+function switchControlledAthlete(athletes: AthleteState[], team: TeamSide, ballX: number, ballY: number): void {
+  const candidates = athletes.filter((a) => a.team === team && a.role !== 'GK');
+  if (candidates.length === 0) return;
+
+  const current = candidates.find((a) => a.isControlled);
+  candidates.sort((a, b) => Math.hypot(a.x - ballX, a.y - ballY) - Math.hypot(b.x - ballX, b.y - ballY));
+
+  const target = current && candidates[0].id === current.id && candidates.length > 1
+    ? candidates[1]
+    : candidates[0];
+
+  for (const a of athletes) {
+    if (a.team === team) {
+      a.isControlled = a.id === target.id;
+    }
+  }
+}
+
+function findBestPassTarget(passer: AthleteState, athletes: AthleteState[]): AthleteState | null {
+  const teammates = athletes.filter((a) => a.team === passer.team && a.id !== passer.id);
+  let best: AthleteState | null = null;
+  let bestScore = -Infinity;
+
+  for (const mate of teammates) {
+    const dx = mate.x - passer.x;
+    const dy = mate.y - passer.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 10) continue;
+    const dot = (dx / dist) * passer.dirX + (dy / dist) * passer.dirY;
+    const score = dot * 2 - dist / PITCH_WIDTH;
+    if (score > bestScore) {
+      bestScore = score;
+      best = mate;
+    }
+  }
+  return best;
+}
+
+function applyAthleteMovement(athlete: AthleteState, input: PlayerInput, hasBall: boolean, dt: number): void {
+  if (athlete.tackleCooldown > 0) {
+    athlete.tackleCooldown = Math.max(0, athlete.tackleCooldown - dt);
+  }
+
+  if (athlete.tackleTimer > 0) {
+    athlete.tackleTimer = Math.max(0, athlete.tackleTimer - dt);
+    athlete.x += athlete.vx * dt;
+    athlete.y += athlete.vy * dt;
+  } else {
+    if (!hasBall && input.tackle && athlete.tackleCooldown <= 0 && (input.dx !== 0 || input.dy !== 0 || athlete.dirX !== 0 || athlete.dirY !== 0)) {
+      const { nx, ny } = normalize(input.dx || athlete.dirX, input.dy || athlete.dirY);
+      athlete.tackleTimer = TACKLE_DURATION_SEC;
+      athlete.tackleCooldown = TACKLE_COOLDOWN_SEC;
+      athlete.vx = nx * TACKLE_SPEED;
+      athlete.vy = ny * TACKLE_SPEED;
+    } else {
+      const { nx, ny } = normalize(input.dx, input.dy);
+      if (nx !== 0 || ny !== 0) {
+        athlete.dirX = nx;
+        athlete.dirY = ny;
+      }
+
+      const canSprint = input.sprint && athlete.stamina > 0 && (nx !== 0 || ny !== 0);
+      if (canSprint) {
+        athlete.stamina = Math.max(0, athlete.stamina - STAMINA_DRAIN_PER_SEC * dt);
+      } else {
+        athlete.stamina = Math.min(STAMINA_MAX, athlete.stamina + STAMINA_REGEN_PER_SEC * dt);
+      }
+
+      const speed = ATHLETE_BASE_SPEED
+        * (canSprint ? ATHLETE_SPRINT_MULTIPLIER : 1)
+        * (hasBall ? ATHLETE_DRIBBLE_PENALTY : 1);
+
+      athlete.vx = nx * speed;
+      athlete.vy = ny * speed;
+      athlete.x += athlete.vx * dt;
+      athlete.y += athlete.vy * dt;
+    }
+  }
+
+  athlete.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, athlete.x));
+  athlete.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, athlete.y));
+}
+
+function handleBallActions(state: MatchEngineState, owner: AthleteState, input: PlayerInput): void {
+  if (input.pass) {
+    const target = findBestPassTarget(owner, state.athletes);
+    const dir = target
+      ? normalize(target.x - owner.x, target.y - owner.y)
+      : normalize(owner.dirX, owner.dirY);
+    state.ball.ownerId = null;
+    state.ball.vx = dir.nx * PASS_SPEED;
+    state.ball.vy = dir.ny * PASS_SPEED;
+    state.ball.vz = 30;
+    state.ball.lastTouchTeam = owner.team;
+    return;
+  }
+
+  if (input.lob) {
+    const { nx, ny } = normalize(input.dx || owner.dirX, input.dy || owner.dirY);
+    state.ball.ownerId = null;
+    state.ball.vx = nx * LOB_SPEED_XY;
+    state.ball.vy = ny * LOB_SPEED_XY;
+    state.ball.vz = LOB_SPEED_Z;
+    state.ball.lastTouchTeam = owner.team;
+    return;
+  }
+
+  if (input.shootCharge > 0) {
+    const { nx, ny } = normalize(input.dx || owner.dirX, input.dy || owner.dirY);
+    const speed = SHOT_MIN_SPEED + (SHOT_MAX_SPEED - SHOT_MIN_SPEED) * input.shootCharge;
+    state.ball.ownerId = null;
+    state.ball.vx = nx * speed;
+    state.ball.vy = ny * speed;
+    state.ball.vz = Math.max(40, SHOT_MAX_Z * input.shootCharge);
+    state.ball.lastTouchTeam = owner.team;
+  }
+}
+
+function setupCorner(state: MatchEngineState, attackingTeam: TeamSide, endX: number, top: boolean): void {
+  state.ball.ownerId = null;
+  state.ball.vx = 0;
+  state.ball.vy = 0;
+  state.ball.vz = 0;
+  state.ball.z = 0;
+  state.ball.x = endX < PITCH_WIDTH / 2 ? BALL_RADIUS + 8 : PITCH_WIDTH - BALL_RADIUS - 8;
+  state.ball.y = top ? BALL_RADIUS + 8 : PITCH_HEIGHT - BALL_RADIUS - 8;
+  state.setPieceTeam = attackingTeam;
+  state.setPieceCornerTop = top;
+  state.setPieceTimer = SET_PIECE_TIMER_SEC;
+
+  const kicker = state.athletes.find((a) => a.team === attackingTeam && a.isControlled)
+    ?? state.athletes.find((a) => a.team === attackingTeam && a.role !== 'GK');
+  if (kicker) {
+    kicker.x = state.ball.x;
+    kicker.y = state.ball.y;
+  }
+  enterDeadBallPhase(state, 'corner');
+}
+
+function setupGoalKick(state: MatchEngineState, defendingTeam: TeamSide, endX: number): void {
+  state.ball.ownerId = null;
+  state.ball.vx = 0;
+  state.ball.vy = 0;
+  state.ball.vz = 0;
+  state.ball.z = 0;
+  state.ball.x = endX < PITCH_WIDTH / 2 ? 75 : PITCH_WIDTH - 75;
+  state.ball.y = PITCH_HEIGHT / 2;
+  state.setPieceTeam = defendingTeam;
+  state.setPieceTimer = SET_PIECE_TIMER_SEC;
+
+  const gk = state.athletes.find((a) => a.team === defendingTeam && a.role === 'GK');
+  if (gk) {
+    gk.x = state.ball.x;
+    gk.y = state.ball.y;
+  }
+  enterDeadBallPhase(state, 'goal_kick');
+}
+
+function checkBoundaryAndGoals(state: MatchEngineState): void {
+  const { ball } = state;
+
+  // Paredão lateral sólido (sem cobrança de lateral)
+  if (ball.y - BALL_RADIUS < 0) {
+    ball.y = BALL_RADIUS;
+    ball.vy = Math.abs(ball.vy) * SIDE_WALL_RESTITUTION;
+  } else if (ball.y + BALL_RADIUS > PITCH_HEIGHT) {
+    ball.y = PITCH_HEIGHT - BALL_RADIUS;
+    ball.vy = -Math.abs(ball.vy) * SIDE_WALL_RESTITUTION;
+  }
+
+  // Linhas de fundo abertas (Gol, Escanteio ou Tiro de Meta)
+  const crossedLeft = ball.x < 0;
+  const crossedRight = ball.x > PITCH_WIDTH;
+  if (!crossedLeft && !crossedRight) return;
+
+  const inGoalMouth = ball.y >= GOAL_Y_MIN && ball.y <= GOAL_Y_MAX && ball.z <= GOAL_HEIGHT_Z;
+  const defendingTeam: TeamSide = crossedLeft
+    ? (state.attackSideFlipped ? 'white' : 'blue')
+    : (state.attackSideFlipped ? 'blue' : 'white');
+  const scoringTeam: TeamSide = defendingTeam === 'blue' ? 'white' : 'blue';
+
+  if (inGoalMouth) {
+    if (scoringTeam === 'blue') {
+      state.scoreBlue += 1;
+    } else {
+      state.scoreWhite += 1;
+    }
+    const diffBlue = state.scoreWhite - state.scoreBlue;
+    const diffWhite = state.scoreBlue - state.scoreWhite;
+    if (diffBlue > state.maxDeficitBlue) state.maxDeficitBlue = diffBlue;
+    if (diffWhite > state.maxDeficitWhite) state.maxDeficitWhite = diffWhite;
+
+    state.kickoffTeam = defendingTeam;
+    state.phaseTimer = GOAL_CELEBRATION_SEC;
+    ball.ownerId = null;
+    ball.vx = 0;
+    ball.vy = 0;
+    ball.vz = 0;
+    enterDeadBallPhase(state, 'goal_celebration');
+    return;
+  }
+
+  const endX = crossedLeft ? 0 : PITCH_WIDTH;
+  const lastTouch = ball.lastTouchTeam ?? scoringTeam;
+
+  if (lastTouch === defendingTeam) {
+    setupCorner(state, scoringTeam, endX, ball.y < PITCH_HEIGHT / 2);
+  } else {
+    setupGoalKick(state, defendingTeam, endX);
+  }
+}
+
+export function stepMatch(
+  state: MatchEngineState,
+  inputsByAthleteId: Record<string, Partial<PlayerInput>>,
+  dt: number,
+): void {
+  state.tick += 1;
+
+  if (state.phase === 'finished' || state.phase === 'paused_disconnect') {
+    return;
+  }
+
+  if (state.phase === 'paused_dead_ball') {
+    state.pausedTimer -= dt;
+    if (state.pausedTimer <= 0) {
+      resumeFromDeadBallPause(state);
+    }
+    return;
+  }
+
+  if (state.phase === 'kickoff' || state.phase === 'goal_celebration' || state.phase === 'halftime') {
+    state.phaseTimer -= dt;
+    if (state.phaseTimer <= 0) {
+      if (state.phase === 'goal_celebration') {
+        resetPositionsForKickoff(state);
+        state.phase = 'kickoff';
+        state.phaseTimer = 0.5;
+      } else if (state.phase === 'halftime') {
+        state.half = 2;
+        state.attackSideFlipped = !state.attackSideFlipped;
+        state.kickoffTeam = 'white';
+        resetPositionsForKickoff(state);
+        state.phase = 'playing';
+      } else {
+        state.phase = 'playing';
+      }
+    }
+    return;
+  }
+
+  if (state.phase === 'corner' || state.phase === 'goal_kick') {
+    state.setPieceTimer -= dt;
+    const team = state.setPieceTeam ?? 'blue';
+    const kicker = state.phase === 'goal_kick'
+      ? state.athletes.find((a) => a.team === team && a.role === 'GK')
+      : state.athletes.find((a) => a.team === team && a.isControlled)
+        ?? state.athletes.find((a) => a.team === team && a.role !== 'GK');
+
+    const input = kicker ? clampInput(inputsByAthleteId[kicker.id]) : clampInput(undefined);
+    const triggered = input.pass || input.lob || input.shootCharge > 0;
+
+    if (triggered || state.setPieceTimer <= 0) {
+      const defaultDirX = getAttackDirection(team, state.attackSideFlipped);
+      const { nx, ny } = normalize(input.dx || defaultDirX, input.dy || 0);
+      state.ball.vx = nx * (input.lob ? LOB_SPEED_XY : PASS_SPEED);
+      state.ball.vy = ny * (input.lob ? LOB_SPEED_XY : PASS_SPEED);
+      state.ball.vz = input.lob ? LOB_SPEED_Z : 60;
+      state.ball.lastTouchTeam = team;
+      state.setPieceTeam = null;
+      state.setPieceTimer = 0;
+      state.phase = 'playing';
+    }
+    return;
+  }
+
+  // Fase 'playing'
+  const totalSeconds = state.durationMinutes * 60;
+  const halfSeconds = totalSeconds / 2;
+  state.clockSeconds += dt;
+
+  if (state.half === 1 && state.clockSeconds >= halfSeconds) {
+    state.phaseTimer = HALFTIME_SEC;
+    enterDeadBallPhase(state, 'halftime');
+    return;
+  }
+
+  if (state.half === 2 && state.clockSeconds >= totalSeconds) {
+    state.clockSeconds = totalSeconds;
+    state.phase = 'finished';
+    return;
+  }
+
+  // Movimentação de atletas e ações sem/com bola
+  for (const athlete of state.athletes) {
+    const input = clampInput(inputsByAthleteId[athlete.id]);
+    const hasBall = state.ball.ownerId === athlete.id;
+
+    if (!hasBall && input.pass && athlete.isControlled) {
+      switchControlledAthlete(state.athletes, athlete.team, state.ball.x, state.ball.y);
+    }
+
+    applyAthleteMovement(athlete, input, hasBall, dt);
+
+    if (hasBall) {
+      state.ball.x = athlete.x + athlete.dirX * (ATHLETE_RADIUS + BALL_RADIUS * 0.6);
+      state.ball.y = athlete.y + athlete.dirY * (ATHLETE_RADIUS + BALL_RADIUS * 0.6);
+      state.ball.z = 0;
+      state.ball.vx = athlete.vx;
+      state.ball.vy = athlete.vy;
+      handleBallActions(state, athlete, input);
+    }
+  }
+
+  // Disputa / tomada de bola e empurrão leve no carrinho
+  for (const athlete of state.athletes) {
+    if (state.ball.ownerId === athlete.id) continue;
+    const distToBall = Math.hypot(athlete.x - state.ball.x, athlete.y - state.ball.y);
+
+    if (distToBall <= ATHLETE_RADIUS + BALL_RADIUS && state.ball.z <= 28) {
+      if (state.ball.ownerId === null) {
+        state.ball.ownerId = athlete.id;
+        state.ball.lastTouchTeam = athlete.team;
+      } else if (athlete.tackleTimer > 0) {
+        const currentOwner = state.athletes.find((a) => a.id === state.ball.ownerId);
+        if (currentOwner && currentOwner.team !== athlete.team) {
+          const { nx, ny } = normalize(currentOwner.x - athlete.x, currentOwner.y - athlete.y);
+          currentOwner.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, currentOwner.x + nx * TACKLE_KNOCKBACK * 0.25));
+          currentOwner.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, currentOwner.y + ny * TACKLE_KNOCKBACK * 0.25));
+          state.ball.ownerId = athlete.id;
+          state.ball.lastTouchTeam = athlete.team;
+        }
+      }
+    }
+  }
+
+  // Física da bola solta
+  if (state.ball.ownerId === null) {
+    state.ball.x += state.ball.vx * dt;
+    state.ball.y += state.ball.vy * dt;
+    state.ball.z += state.ball.vz * dt;
+    state.ball.vz -= GRAVITY_Z * dt;
+
+    if (state.ball.z <= 0) {
+      state.ball.z = 0;
+      state.ball.vz = Math.abs(state.ball.vz) > 40 ? -state.ball.vz * BALL_BOUNCE_Z : 0;
+      state.ball.vx *= GROUND_FRICTION;
+      state.ball.vy *= GROUND_FRICTION;
+    } else {
+      state.ball.vx *= AIR_FRICTION;
+      state.ball.vy *= AIR_FRICTION;
+    }
+  }
+
+  checkBoundaryAndGoals(state);
+}
+
+export function toMatchSnapshot(state: MatchEngineState): MatchSnapshot {
+  return {
+    tick: state.tick,
+    phase: state.phase,
+    half: state.half,
+    clockSeconds: Math.floor(state.clockSeconds),
+    scoreBlue: state.scoreBlue,
+    scoreWhite: state.scoreWhite,
+    ball: {
+      x: Math.round(state.ball.x * 10) / 10,
+      y: Math.round(state.ball.y * 10) / 10,
+      z: Math.round(state.ball.z * 10) / 10,
+      ownerId: state.ball.ownerId,
+    },
+    athletes: state.athletes.map((a) => ({
+      id: a.id,
+      team: a.team,
+      role: a.role,
+      x: Math.round(a.x * 10) / 10,
+      y: Math.round(a.y * 10) / 10,
+      dirX: a.dirX,
+      dirY: a.dirY,
+      stamina: Math.round(a.stamina),
+      isControlled: a.isControlled,
+    })),
+    pauseRequestedBy: state.pauseRequestedBy,
+    pausedReason: state.pausedReason,
+    setPieceTimer: Math.ceil(state.setPieceTimer),
+  };
+}
