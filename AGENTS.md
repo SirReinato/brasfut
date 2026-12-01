@@ -140,7 +140,15 @@ A SIR-242 mediu o motor da tag `v1.1.0` (`09bee305f0824e938976a4d13287a9c7821107
 | Lançamento | Saída no tick 1, pico de 61,8 unidades de altura e domínio do ala na descida no tick 40, a 19,3 unidades de altura. |
 | Toque entre ticks | Entre snapshots 36 e 38, pressionar e soltar J/Z antes do tick 37 mantém o atacante ativo. Pressionar até passar pelo tick 37 seleciona o ala, pois a bola estava livre. |
 
-Para imprimir as medições em JSON por lance, definir `BRASFUT_GAMEPLAY_BASELINE=1` e rodar `npm run test:unit -- tests/unit/engine.test.ts tests/unit/rooms.test.ts -t SIR-242`. O roteiro e os registros locais ficam em `00-anything/04 - plano de jogabilidade 2026-12-01/`. Os números medem a simulação e a entrega de input ao RoomManager. A avaliação de fluidez em partida fica para a SIR-251.
+Para imprimir as medições originais em JSON por lance no commit `fad574e`, definir `BRASFUT_GAMEPLAY_BASELINE=1` e rodar `npm run test:unit -- tests/unit/engine.test.ts tests/unit/rooms.test.ts -t SIR-242`. O roteiro e os registros locais ficam em `00-anything/04 - plano de jogabilidade 2026-12-01/`. Os números medem a simulação e a entrega de input ao RoomManager. A avaliação de fluidez em partida fica para a SIR-251.
+
+---
+
+### Comandos de teclado entre ticks
+
+O pacote `match:input` usa `MatchInput`. Direção e corrida representam o estado mais recente. As flags de ação representam um toque, e a carga de chute representa a soltura. A fila por usuário e partida consome até uma ação por tick na ordem de chegada, com a direção e a corrida registradas no envio. A capacidade é de oito ações e o excedente é descartado. `reset: true` limpa movimento e ações pendentes na perda de foco. A fila é descartada em transições de fase, pausa, fim, troca de conexão ou de partida.
+
+Na comparação da SIR-243, o toque curto e o toque mantido da SIR-242 selecionam o ala no snapshot 38 e mantêm a seleção no 40. Duas pressões entre os mesmos ticks selecionam o ala e depois retornam ao atacante. Para repetir, definir `BRASFUT_GAMEPLAY_BASELINE=1` e rodar `npm run test:unit -- tests/unit/rooms.test.ts -t SIR-243`.
 
 ---
 
@@ -373,3 +381,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-241:** Medições e capturas de Solo, LAN e espectador em 720p e 1080p. Vitest cobre redimensionamento e Playwright cobre Q/Tab, carga de chute e fallback do atlas a 390 px. |
 | 2026-12-01 | Agente IA | **SIR-252 (v1.1.0):** Câmera móvel, atlas dos atletas, oclusão e indicadores reunidos na tag de entrega. A versão da interface, da API e do WebSocket vem do package.json. Deploy LAN via Docker Compose a partir da tag. |
 | 2026-12-01 | Agente IA | **SIR-242:** Referência da v1.1.0 com seis lances espelhados e teste de input entre ticks. Resultados registrados na seção de jogabilidade e roteiro local em 00-anything. |
+| 2026-12-01 | Agente IA | **SIR-243:** Ações do teclado são emitidas uma vez, enfileiradas com a direção do toque e consumidas em ordem. Cobertura de toques entre ticks, troca de conexão, troca de sala e cancelamento ao perder o foco. |

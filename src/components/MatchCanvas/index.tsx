@@ -6,7 +6,7 @@ import { SoundEffects } from '../../game/SoundEffects';
 import { useKeyboardControls } from '../../hooks/useKeyboardControls';
 import { useSocket } from '../../hooks/useSocket';
 import { PITCH_HEIGHT, PITCH_WIDTH } from '../../shared/constants';
-import type { MatchPhase, PlayerInput, TeamSide } from '../../shared/types';
+import type { MatchInput, MatchPhase, TeamSide } from '../../shared/types';
 
 const ContainerCanvasStl = styled.div`
   display: flex;
@@ -109,7 +109,7 @@ export function MatchCanvas({
   isSpectator,
   isHost,
 }: MatchCanvasProps) {
-  const { latestSnapshotsRef, sendMessage } = useSocket();
+  const { connected, latestSnapshotsRef, sendMessage } = useSocket();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const shootChargeRef = useRef(0);
   const soundRef = useRef<SoundEffects | null>(null);
@@ -124,7 +124,7 @@ export function MatchCanvas({
   });
 
   const handleInputChange = useCallback(
-    (input: PlayerInput) => {
+    (input: MatchInput) => {
       soundRef.current?.unlock();
       if (input.pass || input.lob || input.shootCharge > 0) {
         soundRef.current?.playKick();
@@ -143,7 +143,8 @@ export function MatchCanvas({
   }, []);
 
   useKeyboardControls({
-    active: !isSpectator && hud.phase !== 'finished',
+    active: connected && !isSpectator && hud.phase !== 'finished',
+    paused: hud.phase === 'paused_disconnect' || hud.phase === 'paused_dead_ball',
     onInputChange: handleInputChange,
     onPauseToggle: handlePauseToggle,
     onShootChargeChange: handleShootChargeChange,
@@ -165,7 +166,8 @@ export function MatchCanvas({
       if (snapshot) {
         renderer.pushSnapshot(snapshot);
 
-        if (snapshot.phase !== prevPhase) {
+        const phaseChanged = snapshot.phase !== prevPhase;
+        if (phaseChanged) {
           if (snapshot.phase === 'goal_celebration') {
             soundRef.current?.playGoalHorn();
           } else if (
@@ -178,7 +180,7 @@ export function MatchCanvas({
           prevPhase = snapshot.phase;
         }
 
-        if (now - lastHudSync >= 250) {
+        if (phaseChanged || now - lastHudSync >= 250) {
           lastHudSync = now;
           setHud((old) => {
             const pauseQueued = snapshot.pauseRequestedBy !== null;

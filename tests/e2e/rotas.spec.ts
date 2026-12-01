@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import type { MatchInput } from '../../src/shared/types';
 const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 
 function getAdminCredentials(): { username: string; password: string } {
@@ -25,7 +26,7 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   const socketVersions: string[] = [];
-  const matchInputs: Array<{ switchPlayer: boolean; shootCharge: number }> = [];
+  const matchInputs: MatchInput[] = [];
   page.on('websocket', socket => {
     socket.on('framereceived', ({ payload }) => {
       const message = JSON.parse(payload.toString());
@@ -74,6 +75,18 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   await page.goto('/solo');
   await page.getByRole('button', { name: 'Iniciar Partida Solo' }).click();
   await expect(page.getByTestId('match-canvas')).toBeVisible();
+  const beforePass = matchInputs.length;
+  await page.keyboard.down('d');
+  await page.keyboard.down('j');
+  await page.keyboard.down('j');
+  await page.keyboard.up('d');
+  await page.keyboard.down('w');
+  await page.keyboard.up('j');
+  await page.keyboard.up('w');
+  await expect.poll(() => matchInputs.slice(beforePass).at(-1)?.dy).toBe(0);
+  expect(matchInputs.slice(beforePass).filter(input => input.pass))
+    .toMatchObject([{ dx: 1, dy: 0 }]);
+
   for (const key of ['q', 'Tab']) {
     const before = matchInputs.length;
     await page.keyboard.press(key);
@@ -92,7 +105,16 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   } finally {
     await page.keyboard.up('k');
   }
-  await expect.poll(() => matchInputs.some(input => input.shootCharge > 0.75)).toBe(true);
+  await expect.poll(() => matchInputs.filter(input => input.shootCharge > 0).map(input => input.shootCharge))
+    .toEqual([expect.any(Number)]);
+  expect(matchInputs.find(input => input.shootCharge > 0)?.shootCharge).toBeGreaterThan(0.75);
+
+  const beforeBlur = matchInputs.length;
+  await page.keyboard.down('x');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.keyboard.up('x');
+  await expect.poll(() => matchInputs.slice(beforeBlur).some(input => input.reset)).toBe(true);
+  expect(matchInputs.slice(beforeBlur).some(input => input.shootCharge > 0)).toBe(false);
   await page.getByRole('button', { name: 'Encerrar e Voltar ao Lobby' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('heading', { name: 'Modo Solo (5x5 vs. Bot)' })).toBeVisible();

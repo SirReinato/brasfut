@@ -96,7 +96,7 @@ wss.on('connection', (ws: WebSocket, _req: http.IncomingMessage, user: UserPubli
     try {
       const parsed = JSON.parse(raw.toString('utf-8')) as ClientToServerMessage;
       if (parsed && typeof parsed.type === 'string') {
-        roomManager.handleMessage(user.id, parsed);
+        roomManager.handleMessage(user.id, parsed, ws);
       }
     } catch {
       // Ignora payload malformado

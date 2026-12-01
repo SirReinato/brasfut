@@ -36,6 +36,8 @@ Copie `.env.example` para `.env.local` (desenvolvimento) ou `.env` (Docker).
 - **Corrida:** `Shift` ou `Espaço`
 - **Pausa (bola parada):** `P` ou `Esc`
 
+Toques rápidos em passe, troca, lançamento e carrinho são registrados na pressão da tecla. O chute é registrado ao soltar. Segurar uma tecla de ação enquanto muda a direção gera um único comando. Ao perder o foco, o jogo cancela comandos pendentes e a carga do chute.
+
 ## Deploy em `10.90.1.19:3055`
 
 O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`COOKIE_SECURE=false` no `.env` para HTTP LAN):

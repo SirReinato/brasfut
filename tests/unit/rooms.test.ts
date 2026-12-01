@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
 import { createUserRecord, initDb } from '../../src/server/db.js';
 import { RoomManager } from '../../src/server/rooms.js';
+import { PITCH_WIDTH } from '../../src/shared/constants.js';
 import { clampInput } from '../../src/shared/engine/physics.js';
-import type { ServerToClientMessage, UserPublic } from '../../src/shared/types.js';
+import type { MatchInput, ServerToClientMessage, UserPublic } from '../../src/shared/types.js';
 
 function createMockSocket(): { ws: WebSocket; messages: ServerToClientMessage[] } {
   const messages: ServerToClientMessage[] = [];
@@ -96,15 +97,14 @@ describe('RoomManager (Salas LAN, Solo via WS, Campeonato Paralelo e Desconexão
   });
 });
 
-
-describe('SIR-242: referência de input entre ticks', () => {
-  it('compara repetições de um toque curto com um passe que chega ao próximo tick', () => {
+describe('SIR-243: regressão do input entre ticks da SIR-242', () => {
+  it('consome cada pressão de J/Z uma vez mesmo com a soltura no mesmo tick', () => {
     vi.useFakeTimers();
     vi.stubEnv('INITIAL_ADMIN_USER', 'admin');
     vi.stubEnv('INITIAL_ADMIN_PASS', 'admin123');
     try {
       initDb(':memory:');
-      function replay(releaseBeforeTick: boolean) {
+      function replay(sequence: 'tap' | 'held' | 'two' | 'reset' | 'reconnect' | 'new room' | 'pause') {
         const rm = new RoomManager();
         const { ws, messages } = createMockSocket();
         const user = makeUser(10, 'Referência');
@@ -115,27 +115,75 @@ describe('SIR-242: referência de input entre ticks', () => {
         });
         const room = messages.find((message) => message.type === 'room:state');
         const matchId = room?.payload.activeMatches[0].matchId;
-        if (!matchId) throw new Error('Partida de referência não foi criada');
+        if (!room || !matchId) throw new Error('Partida de referência não foi criada');
 
         const latestSnapshot = () => messages.slice().reverse().find((message) => message.type === 'match:snapshot')?.payload.snapshot;
-        const sendPass = (pass: boolean) => rm.handleMessage(user.id, {
+        const sendInput = ({ reset, ...input }: Partial<MatchInput>) => rm.handleMessage(user.id, {
           type: 'match:input',
-          payload: { matchId, input: clampInput({ pass }) },
-        });
+          payload: { matchId, input: { ...clampInput(input), reset } },
+        }, ws);
         rm.startLoop();
         try {
           for (let tick = 0; tick < 36; tick++) vi.advanceTimersToNextTimer();
           const before = latestSnapshot();
           expect(before?.phase).toBe('playing');
           expect(before?.ball.ownerId).toBeNull();
-          sendPass(true);
-          if (releaseBeforeTick) sendPass(false);
+          if (sequence === 'two') vi.advanceTimersToNextTimer();
+          sendInput({ pass: true, dx: 1 });
+          if (sequence !== 'held') sendInput({});
+          if (sequence === 'two') {
+            sendInput({ pass: true, dx: -1 });
+            sendInput({});
+          }
+          if (sequence === 'reset') sendInput({ reset: true });
+          if (sequence === 'pause') {
+            const engine = rm['rooms'].get(room.payload.roomCode)?.activeMatches.get(matchId)?.engine;
+            if (!engine) throw new Error('Motor da partida indisponível');
+            Object.assign(engine.ball, { x: PITCH_WIDTH + 2, y: 120, z: 0, lastTouchTeam: 'white' });
+            sendInput({ pass: true });
+            rm.handleMessage(user.id, { type: 'match:request_pause', payload: { matchId } }, ws);
+            vi.advanceTimersToNextTimer();
+            expect(engine.phase).toBe('paused_dead_ball');
+            sendInput({ pass: true });
+            rm.handleMessage(user.id, { type: 'match:resume', payload: { matchId } }, ws);
+            vi.advanceTimersToNextTimer();
+            expect(latestSnapshot()?.phase).toBe('corner');
+            return [];
+          }
+          if (sequence === 'reconnect') {
+            const replacement = createMockSocket();
+            rm.handleConnection(replacement.ws, user);
+            sendInput({ pass: true });
+            vi.advanceTimersToNextTimer();
+            vi.advanceTimersToNextTimer();
+            return replacement.messages
+              .filter((message) => message.type === 'match:snapshot')
+              .map(({ payload: { snapshot } }) => ({
+                tick: snapshot.tick,
+                active: snapshot.athletes.find((a) => a.team === 'blue' && a.isControlled)?.id,
+              }));
+          }
+          if (sequence === 'new room') {
+            rm.handleMessage(user.id, { type: 'room:leave' }, ws);
+            rm.handleMessage(user.id, {
+              type: 'room:create',
+              payload: { name: 'Nova sala', durationMinutes: 5, solo: true, team: 'blue' },
+            }, ws);
+            for (let tick = 0; tick < 36; tick++) vi.advanceTimersToNextTimer();
+            sendInput({ pass: true }); // mensagem atrasada com o ID da partida anterior
+          }
           vi.advanceTimersToNextTimer();
           vi.advanceTimersToNextTimer();
-          if (!releaseBeforeTick) sendPass(false);
+          if (sequence === 'held') sendInput({ dx: 1 });
           const after = latestSnapshot();
-          expect(after?.tick).toBe((before?.tick ?? 0) + 2);
-          return [before, after].map((snapshot) => ({
+          expect(after?.tick).toBe(38);
+          if (sequence === 'two') {
+            expect(after?.athletes.find(({ id }) => id === 'blue_ATA')?.x).toBe(523.9);
+          }
+          vi.advanceTimersToNextTimer();
+          vi.advanceTimersToNextTimer();
+          const later = latestSnapshot();
+          return [before, after, later].map((snapshot) => ({
             tick: snapshot?.tick,
             active: snapshot?.athletes.find((a) => a.team === 'blue' && a.isControlled)?.id,
           }));
@@ -144,14 +192,19 @@ describe('SIR-242: referência de input entre ticks', () => {
         }
       }
 
-      const tap = replay(true);
-      const held = replay(false);
-      expect(replay(true)).toEqual(tap);
-      expect(replay(false)).toEqual(held);
-      expect(held[1].active).toBeDefined();
-      expect(held[1].active).not.toBe(held[0].active);
+      const tap = replay('tap');
+      const held = replay('held');
+      expect(replay('tap')).toEqual(tap);
+      expect(replay('held')).toEqual(held);
+      expect(tap).toEqual(held);
+      expect(tap.map(({ active }) => active)).toEqual(['blue_ATA', 'blue_ALA_N', 'blue_ALA_N']);
+      expect(replay('two').map(({ active }) => active)).toEqual(['blue_ATA', 'blue_ALA_N', 'blue_ATA']);
+      expect(replay('reset').map(({ active }) => active)).toEqual(['blue_ATA', 'blue_ATA', 'blue_ATA']);
+      expect(replay('reconnect')).toEqual([{ tick: 38, active: 'blue_ATA' }]);
+      expect(replay('new room').map(({ active }) => active)).toEqual(['blue_ATA', 'blue_ATA', 'blue_ATA']);
+      replay('pause');
       if (process.env.BRASFUT_GAMEPLAY_BASELINE === '1') {
-        console.log('SIR-242 ' + JSON.stringify({ tap, held }));
+        console.log('SIR-243 ' + JSON.stringify({ tap, held }));
       }
     } finally {
       vi.useRealTimers();

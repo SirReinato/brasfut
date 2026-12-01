@@ -41,6 +41,11 @@ export interface PlayerInput {
   tackle: boolean;
 }
 
+/** Direção e corrida são contínuas. As ações valem uma vez por mensagem. */
+export interface MatchInput extends PlayerInput {
+  reset?: true;
+}
+
 export interface AthleteState {
   id: string;
   team: TeamSide;
@@ -202,7 +207,7 @@ export type ClientToServerMessage =
   | { type: 'room:set_duration'; payload: { durationMinutes: AllowedDuration } }
   | { type: 'room:start' }
   | { type: 'room:spectate'; payload: { matchId: string | null } }
-  | { type: 'match:input'; payload: { matchId: string; input: PlayerInput } }
+  | { type: 'match:input'; payload: { matchId: string; input: MatchInput } }
   | { type: 'match:request_pause'; payload: { matchId: string } }
   | { type: 'match:resume'; payload: { matchId: string } }
   | { type: 'match:host_disconnect_decision'; payload: { matchId: string; action: 'wait' | 'forfeit_wo' | 'restart' } };

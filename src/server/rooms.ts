@@ -30,6 +30,7 @@ import type {
   AllowedDuration,
   ClientToServerMessage,
   MatchEngineState,
+  MatchInput,
   MatchMode,
   PlayerInput,
   RoomParticipant,
@@ -49,6 +50,13 @@ interface ConnectedClient {
   spectatingMatchId: string | null;
 }
 
+const MAX_PENDING_ACTIONS = 8;
+
+interface MatchInputBuffer {
+  movement: PlayerInput;
+  actions: PlayerInput[];
+}
+
 interface ActiveMatchInstance {
   matchId: string;
   mode: MatchMode;
@@ -58,7 +66,7 @@ interface ActiveMatchInstance {
   blueDisplayName: string;
   whiteDisplayName: string;
   engine: MatchEngineState;
-  inputsByUserId: Map<number, PlayerInput>;
+  inputsByUserId: Map<number, MatchInputBuffer>;
   persisted: boolean;
 }
 
@@ -130,6 +138,9 @@ export class RoomManager {
       if (room) {
         const p = room.participants.find((part) => part.userId === user.id);
         if (p) p.connected = true;
+        if (existing && existing.ws !== ws) {
+          for (const match of room.activeMatches.values()) match.inputsByUserId.delete(user.id);
+        }
         this.broadcastRoomState(room);
       } else {
         client.roomCode = null;
@@ -192,6 +203,7 @@ export class RoomManager {
         match.engine.phase !== 'finished' &&
         match.engine.phase !== 'paused_disconnect'
       ) {
+        match.inputsByUserId.clear();
         match.engine.phaseBeforePause = match.engine.phase;
         match.engine.phase = 'paused_disconnect';
         match.engine.pausedReason = `Jogador desconectado`;
@@ -202,9 +214,9 @@ export class RoomManager {
     this.broadcastRoomState(room);
   }
 
-  handleMessage(userId: number, msg: ClientToServerMessage): void {
+  handleMessage(userId: number, msg: ClientToServerMessage, ws?: WebSocket): void {
     const client = this.clients.get(userId);
-    if (!client) return;
+    if (!client || (ws && client.ws !== ws)) return;
 
     switch (msg.type) {
       case 'room:create':
@@ -527,13 +539,31 @@ export class RoomManager {
     client.spectatingMatchId = matchId && room.activeMatches.has(matchId) ? matchId : null;
   }
 
-  private updateMatchInput(client: ConnectedClient, matchId: string, rawInput: PlayerInput): void {
+  private updateMatchInput(client: ConnectedClient, matchId: string, rawInput: MatchInput): void {
     if (!client.roomCode) return;
     const room = this.rooms.get(client.roomCode);
     const match = room?.activeMatches.get(matchId);
     if (!match) return;
     if (match.blueUserId !== client.user.id && match.whiteUserId !== client.user.id) return;
-    match.inputsByUserId.set(client.user.id, clampInput(rawInput));
+    const userId = client.user.id;
+    if (rawInput?.reset === true) {
+      match.inputsByUserId.delete(userId);
+      return;
+    }
+    if (match.engine.phase === 'finished' || match.engine.phase === 'paused_disconnect' ||
+        match.engine.phase === 'paused_dead_ball') return;
+
+    const input = clampInput(rawInput);
+    const movement = clampInput({ dx: input.dx, dy: input.dy, sprint: input.sprint });
+    const buffer = match.inputsByUserId.get(userId) ?? { movement, actions: [] };
+    buffer.movement = movement;
+    const phase = match.engine.phase;
+    const acceptsActions = phase === 'playing' || phase === 'corner' || phase === 'goal_kick';
+    const hasAction = input.pass || input.switchPlayer || input.lob || input.tackle || input.shootCharge > 0;
+    if (acceptsActions && hasAction && buffer.actions.length < MAX_PENDING_ACTIONS) {
+      buffer.actions.push(input);
+    }
+    match.inputsByUserId.set(userId, buffer);
   }
 
   private requestMatchPause(client: ConnectedClient, matchId: string): void {
@@ -596,6 +626,7 @@ export class RoomManager {
 
     if (action === 'restart') {
       if (!blueConnected || !whiteConnected) return;
+      match.inputsByUserId.clear();
       match.engine.scoreBlue = 0;
       match.engine.scoreWhite = 0;
       match.engine.clockSeconds = 0;
@@ -650,9 +681,14 @@ export class RoomManager {
 
         if (match.engine.phase === 'finished') continue;
 
+        const phase = match.engine.phase;
         const inputs = this.buildMatchInputs(match);
         stepMatch(match.engine, inputs, FIXED_DT);
-        this.consumeOneShotInputs(match);
+        if (match.engine.phase === 'paused_dead_ball') {
+          match.inputsByUserId.clear();
+        } else if (phase !== match.engine.phase) {
+          for (const buffer of match.inputsByUserId.values()) buffer.actions.length = 0;
+        }
 
         if ((match.engine.phase as string) === 'finished' && !match.persisted) {
           this.finalizeMatch(room, match, false);
@@ -677,38 +713,22 @@ export class RoomManager {
     const whiteAi = computeAiInputs(match.engine, 'white', match.whiteUserId !== null);
     Object.assign(combined, blueAi, whiteAi);
 
-    if (match.blueUserId !== null) {
-      const humanInput = match.inputsByUserId.get(match.blueUserId);
-      const controlled = match.engine.athletes.find((a) => a.team === 'blue' && a.isControlled);
-      if (humanInput && controlled) {
-        combined[controlled.id] = humanInput;
-      }
-    }
-
-    if (match.whiteUserId !== null) {
-      const humanInput = match.inputsByUserId.get(match.whiteUserId);
-      const controlled = match.engine.athletes.find((a) => a.team === 'white' && a.isControlled);
-      if (humanInput && controlled) {
-        combined[controlled.id] = humanInput;
+    for (const [team, userId] of [['blue', match.blueUserId], ['white', match.whiteUserId]] as const) {
+      if (userId === null) continue;
+      const buffer = match.inputsByUserId.get(userId);
+      const controlled = match.engine.athletes.find((a) => a.team === team && a.isControlled);
+      if (buffer && controlled) {
+        combined[controlled.id] = buffer.actions.shift() ?? buffer.movement;
       }
     }
 
     return combined;
   }
 
-  private consumeOneShotInputs(match: ActiveMatchInstance): void {
-    for (const input of match.inputsByUserId.values()) {
-      input.pass = false;
-      input.switchPlayer = false;
-      input.lob = false;
-      input.tackle = false;
-      input.shootCharge = 0;
-    }
-  }
-
   private finalizeMatch(room: InternalRoom, match: ActiveMatchInstance, isForfeit: boolean): void {
     if (match.persisted) return;
     match.persisted = true;
+    match.inputsByUserId.clear();
 
     const { scoreBlue, scoreWhite, maxDeficitBlue, maxDeficitWhite } = match.engine;
     const winnerSide: 'blue' | 'white' | 'draw' =
