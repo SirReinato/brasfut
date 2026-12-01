@@ -1,14 +1,36 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
+
+function getAdminCredentials(): { username: string; password: string } {
+  const envPath = path.resolve(process.cwd(), '.env.local');
+  let username = process.env.INITIAL_ADMIN_USER || 'admin';
+  let password = process.env.INITIAL_ADMIN_PASS || 'admin123';
+
+  if (fs.existsSync(envPath)) {
+    const content = fs.readFileSync(envPath, 'utf-8');
+    for (const line of content.split(/\r?\n/)) {
+      const [k, ...rest] = line.split('=');
+      if (!k || rest.length === 0) continue;
+      const val = rest.join('=').trim();
+      if (k.trim() === 'INITIAL_ADMIN_USER' && val) username = val;
+      if (k.trim() === 'INITIAL_ADMIN_PASS' && val) password = val;
+    }
+  }
+  return { username, password };
+}
 
 test('redireciona não autenticados para /login, autentica admin e conecta WebSocket', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
 
+  const { username, password } = getAdminCredentials();
+
   await page.goto('/');
   await expect(page).toHaveURL(/\/login$/);
 
-  await page.getByLabel('Usuário').fill('admin');
-  await page.getByLabel('Senha').fill('admin123');
+  await page.getByLabel('Usuário').fill(username);
+  await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Entrar' }).click();
 
   await expect(page).toHaveURL(/\/$/);

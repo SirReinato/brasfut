@@ -16,7 +16,7 @@ describe('SQLite (node:sqlite) e Segurança de Autenticação', () => {
 
   it('permite partidas Solo com usuário no time Branco (blue_user_id NULL) e separa rankings PvP vs Solo', () => {
     process.env.INITIAL_ADMIN_USER = 'admin';
-    process.env.INITIAL_ADMIN_PASS = 'admin123';
+    process.env.INITIAL_ADMIN_PASS = 'Conta.admin@22';
     initDb(':memory:');
 
     const player = createUserRecord('renato', 'Renato', 'pass1234', 'player');
