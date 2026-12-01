@@ -90,13 +90,13 @@ O **Brasfut v1** é um jogo de futebol arcade **5x5 em 2D com sensação 2.5D** 
 
 * **Objetivo do projeto:** Oferecer partidas rápidas inspiradas no ritmo do Bomba Patch para a equipe interna na rede local, com dois times na v1 (**Azul Escuro** e **Branco**), controles exclusivos por teclado durante a partida, modo solo contra bot, salas LAN de até 5 jogadores (1v1 ou campeonato todos contra todos com rodadas paralelas e modo espectador/placar), login restrito gerenciado por administrador e histórico com recordes e jogos históricos.
 * **Público-alvo:** Equipe interna na rede local (até 5 jogadores simultâneos por sala).
-* **Status atual:** v1.0.0 entregue na SIR-236. A evolução visual 2.5D está planejada nas issues SIR-237 a SIR-241.
+* **Status atual:** v1.1.0 reúne a evolução visual 2.5D implementada e validada nas issues SIR-237 a SIR-241.
 
 ---
 
 ### Evolução visual 2.5D após a v1.0.0
 
-O marco proposto é a **v1.1.0**. O objetivo é reconhecer a direção da corrida, o contato dos pés com o gramado e a trajetória da bola em uma câmera lateral elevada, com atletas de corpo inteiro e arte original inspirada no futebol de console dos anos 1990. O plano local está em `00-anything/03 - plano visual 2.5D 2026-12-01/plano.md`. As cinco issues abaixo pertencem ao projeto Brasfut no Linear e cada etapa depende da anterior.
+O marco aprovado é a **v1.1.0**. O objetivo é reconhecer a direção da corrida, o contato dos pés com o gramado e a trajetória da bola em uma câmera lateral elevada, com atletas de corpo inteiro e arte original inspirada no futebol de console dos anos 1990. O plano local está em `00-anything/03 - plano visual 2.5D 2026-12-01/plano.md`. As cinco issues abaixo pertencem ao projeto Brasfut no Linear e cada etapa depende da anterior.
 
 | Issue | Entrega e arquivos previstos | Critério de aceite |
 | --- | --- | --- |
@@ -181,7 +181,8 @@ Arquivo local: `.env.local` (no `.gitignore`). Template versionado: `.env.exampl
 | `INITIAL_ADMIN_PASS` | Server | Senha do admin inicial (nunca commitar valor real) | `change_me` |
 | `COOKIE_SECURE` | Server | Flag `Secure` do cookie (`false` para HTTP LAN `10.90.1.19:3055`) | `false` |
 | `VITE_APP_ENV` | Client | Ambiente (`development`, `production`) | `development` |
-| `VITE_APP_VERSION` | Client | Versão SemVer exibida na UI | `0.0.1` |
+
+A interface, o health check e o WebSocket usam a versão declarada no `package.json`.
 
 > ⚠️ **Princípio de Zero Segredos:** Nunca coloque senhas, chaves privadas ou `INITIAL_ADMIN_PASS` em variáveis `VITE_` ou em arquivos do cliente React.
 
@@ -246,6 +247,7 @@ brasFut/
     │       ├── physics.ts                        # Loop determinístico 60Hz (paredão, escanteio, pausa)
     │       └── ai.ts                             # IA posicional 5x5 (GK, DEF, ALA_N, ALA_S, ATA)
     └── server/                                   # Backend Node.js (REST + WS + SQLite)
+        ├── version.ts                            # Versão do package.json para REST e WebSocket
         ├── index.ts                              # Bootstrap HTTP + WS + static server (dist/)
         ├── db.ts                                 # node:sqlite (DatabaseSync), schema, seed admin e queries
         ├── auth.ts                               # scryptSync, sessões, cookie HttpOnly e auth no WS upgrade
@@ -350,3 +352,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-239:** Atlas original em `public/art/athletes.png` com cinco vistas-base por uniforme, espelhamento para oito direções, pose parada e quatro quadros de corrida por vista. `AthleteSprites.ts` seleciona a pose pela direção do snapshot e pela distância interpolada, com pivô nos pés. O build Docker copia `public/`. Vitest cobre direções, passada e reposicionamento. |
 | 2026-12-01 | Agente IA | **SIR-240:** Composição do Canvas com sombras e candidato de Q/Tab no gramado, atletas ordenados pelos pés interpolados e bola aérea ordenada por posição e altura. Rede ao fundo e segmentos de postes/travessa na cena. Cursor, fôlego e carga sobre o atleta. MatchCanvas inicializa o atlas compartilhado e o renderizador usa representação alternativa em caso de falha. |
 | 2026-12-01 | Agente IA | **SIR-241:** Medições e capturas de Solo, LAN e espectador em 720p e 1080p. Vitest cobre redimensionamento e Playwright cobre Q/Tab, carga de chute e fallback do atlas a 390 px. |
+| 2026-12-01 | Agente IA | **SIR-252 (v1.1.0):** Câmera móvel, atlas dos atletas, oclusão e indicadores reunidos na tag de entrega. A versão da interface, da API e do WebSocket vem do package.json. Deploy LAN via Docker Compose a partir da tag. |

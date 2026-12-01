@@ -1,3 +1,4 @@
+import { APP_VERSION } from './version.js';
 import type http from 'node:http';
 import {
   buildClearSessionCookie,
@@ -56,7 +57,7 @@ export async function handleApiRequest(req: http.IncomingMessage, res: http.Serv
   }
 
   if (method === 'GET' && urlPath === '/api/health') {
-    sendJson(res, 200, { ok: true, version: process.env.VITE_APP_VERSION ?? '1.0.0' });
+    sendJson(res, 200, { ok: true, version: APP_VERSION });
     return true;
   }
 

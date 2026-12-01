@@ -42,9 +42,11 @@ O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`CO
 
 ```bash
 git fetch --tags
-git checkout v1.0.0
+git checkout --detach v1.1.0
 docker compose up -d --build
 ```
+
+A versão exibida na interface e retornada por `/api/health` vem do `package.json`. Para voltar à versão anterior, faça checkout de `v1.0.0` e execute novamente o Compose.
 
 ## Câmera da partida
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 
 function getAdminCredentials(): { username: string; password: string } {
   const envPath = path.resolve(process.cwd(), '.env.local');
@@ -23,8 +24,13 @@ function getAdminCredentials(): { username: string; password: string } {
 test('redireciona não autenticados para /login, autentica admin e conecta WebSocket', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
+  const socketVersions: string[] = [];
   const matchInputs: Array<{ switchPlayer: boolean; shootCharge: number }> = [];
   page.on('websocket', socket => {
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(payload.toString());
+      if (message.type === 'server:ready') socketVersions.push(message.payload.version);
+    });
     socket.on('framesent', ({ payload }) => {
       const message = JSON.parse(payload.toString());
       if (message.type === 'match:input') matchInputs.push(message.payload.input);
@@ -45,6 +51,10 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
     if (msg.type() === 'error') errors.push(msg.text());
   });
   await expect(page.getByRole('banner')).toContainText('Brasfut');
+  await expect(page.getByRole('contentinfo')).toContainText(`v${version}`);
+  await expect.poll(() => socketVersions.at(-1)).toBe(version);
+  const health = await page.request.get('/api/health');
+  expect(await health.json()).toEqual({ ok: true, version });
   await expect(page.getByTestId('ws-status')).toContainText('WS: Online');
   await expect(page.getByRole('heading', { name: 'Modo Solo (5x5 vs. Bot)' })).toBeVisible();
 

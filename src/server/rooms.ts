@@ -1,3 +1,4 @@
+import { APP_VERSION } from './version.js';
 import crypto from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
@@ -121,7 +122,7 @@ export class RoomManager {
 
     sendMsg(ws, {
       type: 'server:ready',
-      payload: { version: process.env.VITE_APP_VERSION ?? '1.0.0' },
+      payload: { version: APP_VERSION },
     });
 
     if (client.roomCode) {

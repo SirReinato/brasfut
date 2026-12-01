@@ -1,3 +1,4 @@
+import { version as APP_VERSION } from '../../../package.json';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import styled from 'styled-components';
 import { useAuth } from '../../context/AuthContext';
@@ -100,7 +101,7 @@ const FooterGeralStl = styled.footer`
 `;
 
 export function MainGeral() {
-  const version = import.meta.env.VITE_APP_VERSION ?? '1.0.0';
+  const version = APP_VERSION;
   const { user, logout } = useAuth();
   const { connected } = useSocket();
   const location = useLocation();
