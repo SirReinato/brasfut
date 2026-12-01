@@ -1,0 +1,221 @@
+import { describe, expect, it } from 'vitest';
+import {
+  FIXED_DT,
+  GOAL_HEIGHT_Z,
+  PAUSE_DEAD_BALL_TIMEOUT_SEC,
+  PITCH_HEIGHT,
+  PITCH_WIDTH,
+  SET_PIECE_TIMER_SEC,
+} from '../../src/shared/constants.js';
+import { computeAiInputs } from '../../src/shared/engine/ai.js';
+import {
+  clampInput,
+  createInitialMatchState,
+  stepMatch,
+  togglePauseRequest,
+} from '../../src/shared/engine/physics.js';
+import { evaluateHistoricTags } from '../../src/shared/historicTags.js';
+
+describe('Motor de Física 2.5D e Regras de Rua', () => {
+  it('faz clamp de inputs inválidos no servidor', () => {
+    const clamped = clampInput({ dx: 99 as 1, dy: -5 as -1, shootCharge: 3.4, pass: true });
+    expect(clamped.dx).toBe(1);
+    expect(clamped.dy).toBe(-1);
+    expect(clamped.shootCharge).toBe(1);
+    expect(clamped.pass).toBe(true);
+  });
+
+  it('rebate a bola no paredão lateral sem gerar lateral', () => {
+    const state = createInitialMatchState('m1', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    state.ball = {
+      x: 600,
+      y: 5,
+      z: 0,
+      vx: 100,
+      vy: -300,
+      vz: 0,
+      ownerId: null,
+      lastTouchTeam: 'blue',
+    };
+
+    stepMatch(state, {}, FIXED_DT);
+
+    expect(state.phase).toBe('playing');
+    expect(state.ball.vy).toBeGreaterThan(0);
+    expect(state.ball.y).toBeGreaterThanOrEqual(10);
+  });
+
+  it('detecta gol quando a bola cruza entre as traves abaixo da altura máxima', () => {
+    const state = createInitialMatchState('m2', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    state.ball = {
+      x: PITCH_WIDTH + 2,
+      y: PITCH_HEIGHT / 2,
+      z: 10,
+      vx: 200,
+      vy: 0,
+      vz: 0,
+      ownerId: null,
+      lastTouchTeam: 'blue',
+    };
+
+    stepMatch(state, {}, FIXED_DT);
+
+    expect(state.scoreBlue).toBe(1);
+    expect(state.phase).toBe('goal_celebration');
+  });
+
+  it('marca escanteio quando o defensor toca por último e a bola sai acima do travessão', () => {
+    const state = createInitialMatchState('m3', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    state.ball = {
+      x: PITCH_WIDTH + 2,
+      y: PITCH_HEIGHT / 2,
+      z: GOAL_HEIGHT_Z + 15,
+      vx: 200,
+      vy: 0,
+      vz: 0,
+      ownerId: null,
+      lastTouchTeam: 'white',
+    };
+
+    stepMatch(state, {}, FIXED_DT);
+
+    expect(state.phase).toBe('corner');
+    expect(state.setPieceTeam).toBe('blue');
+    expect(state.setPieceTimer).toBe(SET_PIECE_TIMER_SEC);
+  });
+
+  it('marca tiro de meta quando o atacante manda para fora na linha de fundo', () => {
+    const state = createInitialMatchState('m4', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    state.ball = {
+      x: PITCH_WIDTH + 2,
+      y: 120,
+      z: 0,
+      vx: 200,
+      vy: 0,
+      vz: 0,
+      ownerId: null,
+      lastTouchTeam: 'blue',
+    };
+
+    stepMatch(state, {}, FIXED_DT);
+
+    expect(state.phase).toBe('goal_kick');
+    expect(state.setPieceTeam).toBe('white');
+  });
+
+  it('agenda pausa, permite cancelar e pausa apenas na bola parada com auto-retomada em 90s', () => {
+    const state = createInitialMatchState('m5', 'pvp_1v1', 5);
+    state.phase = 'playing';
+
+    togglePauseRequest(state, 10);
+    expect(state.pauseRequestedBy).toBe(10);
+
+    // Pressionar novamente cancela o agendamento
+    togglePauseRequest(state, 10);
+    expect(state.pauseRequestedBy).toBeNull();
+
+    // Reagenda e força saída pela linha de fundo
+    togglePauseRequest(state, 10);
+    state.ball = {
+      x: PITCH_WIDTH + 2,
+      y: 120,
+      z: 0,
+      vx: 200,
+      vy: 0,
+      vz: 0,
+      ownerId: null,
+      lastTouchTeam: 'blue',
+    };
+    stepMatch(state, {}, FIXED_DT);
+
+    expect(state.phase).toBe('paused_dead_ball');
+    expect(state.phaseBeforePause).toBe('goal_kick');
+    expect(state.pausedTimer).toBe(PAUSE_DEAD_BALL_TIMEOUT_SEC);
+
+    // Simula expiração dos 90s
+    stepMatch(state, {}, PAUSE_DEAD_BALL_TIMEOUT_SEC + 0.1);
+    expect(state.phase).toBe('goal_kick');
+  });
+
+  it('executa halftime e inverte os lados no segundo tempo', () => {
+    const state = createInitialMatchState('m6', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    state.clockSeconds = 150;
+
+    stepMatch(state, {}, FIXED_DT);
+    expect(state.phase).toBe('halftime');
+
+    stepMatch(state, {}, 5.1);
+    expect(state.half).toBe(2);
+    expect(state.attackSideFlipped).toBe(true);
+    expect(state.phase).toBe('playing');
+  });
+
+  it('gera inputs de IA para todos os 5 papéis do time Bot', () => {
+    const state = createInitialMatchState('m7', 'solo', 5);
+    state.phase = 'playing';
+
+    const aiInputs = computeAiInputs(state, 'white', false);
+    expect(Object.keys(aiInputs)).toHaveLength(5);
+  });
+});
+
+describe('Avaliador Determinístico de Jogos Históricos', () => {
+  it('ignora partidas Solo ou W.O.', () => {
+    expect(
+      evaluateHistoricTags({
+        mode: 'solo',
+        blueScore: 8,
+        whiteScore: 0,
+        maxDeficitOvercome: 2,
+        isForfeit: false,
+      }),
+    ).toEqual([]);
+
+    expect(
+      evaluateHistoricTags({
+        mode: 'tournament',
+        blueScore: 3,
+        whiteScore: 0,
+        maxDeficitOvercome: 0,
+        isForfeit: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it('marca VIRADA_HISTORICA, CHUVA_DE_GOLS (8+ ou empate 6+), GOLEADA e FINAL_DECISIVA', () => {
+    expect(
+      evaluateHistoricTags({
+        mode: 'pvp_1v1',
+        blueScore: 5,
+        whiteScore: 3,
+        maxDeficitOvercome: 2,
+        isForfeit: false,
+      }),
+    ).toEqual(['VIRADA_HISTORICA', 'CHUVA_DE_GOLS']);
+
+    expect(
+      evaluateHistoricTags({
+        mode: 'pvp_1v1',
+        blueScore: 3,
+        whiteScore: 3,
+        maxDeficitOvercome: 2,
+        isForfeit: false,
+      }),
+    ).toEqual(['CHUVA_DE_GOLS']);
+
+    expect(
+      evaluateHistoricTags({
+        mode: 'tournament_final',
+        blueScore: 6,
+        whiteScore: 1,
+        maxDeficitOvercome: 0,
+        isForfeit: false,
+      }),
+    ).toEqual(['GOLEADA', 'FINAL_DECISIVA']);
+  });
+});
