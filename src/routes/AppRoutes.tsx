@@ -2,25 +2,19 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import styled from 'styled-components';
 import { useAuth } from '../context/AuthContext';
+import { Admin } from '../pages/Admin';
+import { History } from '../pages/History';
 import { Home } from '../pages/Home';
 import { Login } from '../pages/Login';
 import { MainGeral } from '../pages/Outlet';
+import { Room } from '../pages/Room';
+import { Solo } from '../pages/Solo';
 
 const LoadingBoxStl = styled.div`
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: ${({ theme }) => theme.colors.textSecondary};
-`;
-
-const PlaceholderPageStl = styled.div`
-  max-width: 720px;
-  margin: 0 auto;
-  padding: ${({ theme }) => theme.spacing.xl};
-  background-color: ${({ theme }) => theme.colors.surface};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.borderRadius.lg};
   color: ${({ theme }) => theme.colors.textSecondary};
 `;
 
@@ -53,14 +47,14 @@ export function AppRoutes() {
           }
         >
           <Route index element={<Home />} />
-          <Route path="solo" element={<PlaceholderPageStl>Modo Solo (em construção na SIR-235)</PlaceholderPageStl>} />
-          <Route path="sala/:code" element={<PlaceholderPageStl>Sala LAN (em construção na SIR-235)</PlaceholderPageStl>} />
-          <Route path="historico" element={<PlaceholderPageStl>Histórico e Recordes (em construção na SIR-235)</PlaceholderPageStl>} />
+          <Route path="solo" element={<Solo />} />
+          <Route path="sala/:code" element={<Room />} />
+          <Route path="historico" element={<History />} />
           <Route
             path="admin"
             element={
               <RequireAdmin>
-                <PlaceholderPageStl>Painel Admin (em construção na SIR-235)</PlaceholderPageStl>
+                <Admin />
               </RequireAdmin>
             }
           />

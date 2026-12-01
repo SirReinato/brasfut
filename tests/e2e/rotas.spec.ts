@@ -36,6 +36,18 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('banner')).toContainText('Brasfut');
   await expect(page.getByTestId('ws-status')).toContainText('WS: Online');
-  await expect(page.getByTestId('backend-status')).toContainText('Backend online (v0.0.1)');
+  await expect(page.getByRole('heading', { name: 'Modo Solo (5x5 vs. Bot)' })).toBeVisible();
+
+  await page.goto('/admin');
+  await expect(page.getByRole('heading', { name: 'Cadastrar Novo Usuário' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Usuários Cadastrados' })).toBeVisible();
+
+  await page.goto('/historico');
+  await expect(page.getByRole('button', { name: 'Recordes de Gols' })).toBeVisible();
+
+  await page.goto('/solo');
+  await page.getByRole('button', { name: 'Iniciar Partida Solo' }).click();
+  await expect(page.getByTestId('match-canvas')).toBeVisible();
+
   expect(errors).toEqual([]);
 });
