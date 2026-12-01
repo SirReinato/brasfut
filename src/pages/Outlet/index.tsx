@@ -100,7 +100,7 @@ const FooterGeralStl = styled.footer`
 `;
 
 export function MainGeral() {
-  const version = import.meta.env.VITE_APP_VERSION ?? '0.0.1';
+  const version = import.meta.env.VITE_APP_VERSION ?? '1.0.0';
   const { user, logout } = useAuth();
   const { connected } = useSocket();
   const location = useLocation();

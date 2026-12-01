@@ -121,7 +121,7 @@ export class RoomManager {
 
     sendMsg(ws, {
       type: 'server:ready',
-      payload: { version: process.env.VITE_APP_VERSION ?? '0.0.1' },
+      payload: { version: process.env.VITE_APP_VERSION ?? '1.0.0' },
     });
 
     if (client.roomCode) {

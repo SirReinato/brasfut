@@ -34,6 +34,9 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   await page.getByRole('button', { name: 'Entrar' }).click();
 
   await expect(page).toHaveURL(/\/$/);
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
   await expect(page.getByRole('banner')).toContainText('Brasfut');
   await expect(page.getByTestId('ws-status')).toContainText('WS: Online');
   await expect(page.getByRole('heading', { name: 'Modo Solo (5x5 vs. Bot)' })).toBeVisible();
@@ -41,6 +44,12 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'Cadastrar Novo Usuário' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Usuários Cadastrados' })).toBeVisible();
+  const testUsername = `e2e_${Date.now()}`;
+  await page.getByLabel('Usuário').fill(testUsername);
+  await page.getByLabel('Nome de exibição').fill('Jogador E2E');
+  await page.getByLabel('Senha', { exact: true }).fill('1234');
+  await page.getByRole('button', { name: 'Criar Usuário' }).click();
+  await expect(page.getByRole('cell', { name: testUsername })).toBeVisible();
 
   await page.goto('/historico');
   await expect(page.getByRole('button', { name: 'Recordes de Gols' })).toBeVisible();

@@ -26,11 +26,22 @@ npm run graphify     # Atualiza mapa arquitetural em graphify-out/
 
 Copie `.env.example` para `.env.local` (desenvolvimento) ou `.env` (Docker).
 
+## Controles (Teclado)
+
+- **Mover:** `W A S D` ou `Setas`
+- **Passe / Trocar (sem bola):** `J` ou `Z`
+- **Trocar Jogador (sem bola):** `Q` ou `Tab`
+- **Chute (segurar para força):** `K` ou `X`
+- **Lançamento / Carrinho:** `L` ou `C`
+- **Corrida:** `Shift` ou `Espaço`
+- **Pausa (bola parada):** `P` ou `Esc`
+
 ## Deploy em `10.90.1.19:3055`
 
-O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose:
+O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`COOKIE_SECURE=false` no `.env` para HTTP LAN):
 
 ```bash
-git checkout <tag>
+git fetch --tags
+git checkout v1.0.0
 docker compose up -d --build
 ```

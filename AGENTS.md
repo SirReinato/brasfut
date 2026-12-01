@@ -226,7 +226,7 @@ brasFut/
 1. **Times:** Apenas dois times na v1 — **Azul Escuro** (`#0b2545`) e **Branco** (`#f8f9fa`).
 2. **Formato 5x5 e Regras de Rua:** Sem impedimento, sem faltas/cartões/pênaltis, **paredão lateral sólido** (sem lateral) e **linha de fundo aberta** (gol, escanteio com timer de 6s ou tiro de meta).
 3. **Duração:** Selecionável entre **5, 7 ou 10 minutos** (dois tempos com troca de lado).
-4. **Controles (v1):** Apenas teclado na partida (`WASD`/Setas + `J/Z` passe/troca, `K/X` chute com barra de força, `L/C` lançamento/carrinho, `Shift/Espaço` corrida, `P/Escape` pausa). Controle USB fica para fase futura.
+4. **Controles (v1):** Apenas teclado na partida (`WASD`/Setas + `J/Z` passe/troca, `Q/Tab` troca de jogador sem a bola, `K/X` chute com barra de força, `L/C` lançamento/carrinho, `Shift/Espaço` corrida, `P/Escape` pausa). Controle USB fica para fase futura.
 5. **Campeonato com Rodadas Paralelas (3 a 5 jogadores):**
    * 3 jogadores: 3 rodadas (1 jogo + 1 folga).
    * 4 jogadores: 3 rodadas (**2 jogos simultâneos**, ninguém parado).
@@ -309,3 +309,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-233:** Implementação de `src/services/api.ts`, `src/context/AuthContext.tsx`, `src/hooks/useSocket.tsx`, `src/hooks/useKeyboardControls.ts`, `src/pages/Login/index.tsx`, rotas protegidas em `AppRoutes.tsx`, `MainGeral` com badge `WS: Online`/`Offline` e E2E Playwright com login + WS. |
 | 2026-12-01 | Agente IA | **SIR-234:** Implementação de `src/game/PitchRenderer.ts` (Canvas 2D com altura `z`, sombras, mureta lateral e traves 2.5D), `src/game/SoundEffects.ts` (Web Audio API) e `src/components/MatchCanvas/index.tsx` (HUD <= 4Hz, `data-testid="match-canvas"`). |
 | 2026-12-01 | Agente IA | **SIR-235:** Implementação das telas completas em `src/pages/Home`, `src/pages/Solo`, `src/pages/Room`, `src/pages/History` e `src/pages/Admin`, integração em `src/routes/AppRoutes.tsx` e atualização do E2E `tests/e2e/rotas.spec.ts`. |
+| 2026-12-01 | Agente IA | **SIR-236 (v1.0.0):** E2E completo em `tests/e2e/rotas.spec.ts` (login, Admin CRUD, Histórico, Solo `<canvas>` e saída ao Lobby), correções de jogabilidade (passe, troca automática, `Q/Tab`, área do goleiro), auditorias `npm audit --omit=dev` (0 vulns) e `semgrep` (0 findings), atualização `graphify-out/` (517 nós) e release `v1.0.0`. |
