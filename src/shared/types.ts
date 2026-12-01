@@ -67,6 +67,24 @@ export interface BallReception {
   tick: number;
   kind: 'cushioned' | 'oriented' | 'loose';
   contactHeight: number;
+  firstTime?: 'pass' | 'shot';
+}
+
+export interface PassFlight {
+  team: TeamSide;
+  passerId: string;
+  receiverId: string;
+  targetX: number;
+  targetY: number;
+  expiresAtTick: number;
+  manualOverride?: true;
+  prepared?: {
+    kind: 'pass' | 'shot';
+    dx: PlayerInput['dx'];
+    dy: PlayerInput['dy'];
+    charge: number;
+    expiresAtTick: number;
+  };
 }
 
 export interface BallState {
@@ -79,6 +97,7 @@ export interface BallState {
   ownerId: string | null;
   dribble?: { distanceSinceTouch: number };
   reception?: BallReception;
+  passFlight?: PassFlight;
   lastTouchTeam: TeamSide | null;
 }
 

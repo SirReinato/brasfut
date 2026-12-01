@@ -97,6 +97,99 @@ describe('RoomManager (Salas LAN, Solo via WS, Campeonato Paralelo e Desconexão
   });
 });
 
+describe('SIR-248: passe e chute de primeira', () => {
+  it.each(['pass', 'shot', 'intercepted', 'manual', 'blur'] as const)('resolve o comando preparado na sala (%s)', (scenario) => {
+    vi.useFakeTimers();
+    vi.stubEnv('INITIAL_ADMIN_USER', 'admin');
+    vi.stubEnv('INITIAL_ADMIN_PASS', 'admin123');
+    const manager = new RoomManager();
+    try {
+      initDb(':memory:');
+      const { ws, messages } = createMockSocket();
+      const user = makeUser(10, 'Tabela');
+      manager.handleConnection(ws, user);
+      manager.handleMessage(user.id, {
+        type: 'room:create',
+        payload: { name: 'Tabela', durationMinutes: 5, solo: true, team: 'blue' },
+      }, ws);
+      const room = messages.find((message) => message.type === 'room:state');
+      const matchId = room?.payload.activeMatches[0]?.matchId;
+      if (!room || !matchId) throw new Error('Partida de teste indisponível');
+      const engine = manager['rooms'].get(room.payload.roomCode)?.activeMatches.get(matchId)?.engine;
+      if (!engine) throw new Error('Motor da partida indisponível');
+      const player = (id: string) => engine.athletes.find((athlete) => athlete.id === id)!;
+      const controlled = () => engine.athletes.find((athlete) => athlete.team === 'blue' && athlete.isControlled)?.id;
+      const send = ({ reset, ...input }: Partial<MatchInput>) => manager.handleMessage(user.id, {
+        type: 'match:input', payload: { matchId, input: { ...clampInput(input), reset } },
+      }, ws);
+      const advance = () => vi.advanceTimersToNextTimer();
+
+      engine.phase = 'playing';
+      Object.assign(player('blue_ATA'), { x: 400, y: 350 });
+      Object.assign(player('blue_ALA_N'), { x: 500, y: 350 });
+      Object.assign(player('white_DEF'), scenario === 'intercepted' ? { x: 459, y: 350 } : { x: 500, y: 550 });
+      Object.assign(engine.ball, { x: 400, y: 350, ownerId: 'blue_ATA' });
+      manager.startLoop();
+      send({ pass: true });
+      advance();
+      expect(controlled()).toBe('blue_ALA_N');
+
+      send(scenario === 'shot' ? { shootCharge: 0.5, dy: -1 } : { pass: true });
+      send({});
+      advance();
+      expect(engine.ball.passFlight?.prepared?.kind).toBe(scenario === 'shot' ? 'shot' : 'pass');
+      if (scenario === 'manual') {
+        send({ pass: true });
+        send({ switchPlayer: true });
+        expect(engine.ball.passFlight?.prepared).toBeUndefined();
+      }
+      if (scenario === 'blur') send({ reset: true });
+      advance();
+
+      if (scenario === 'manual') {
+        expect(engine.ball.passFlight?.manualOverride).toBe(true);
+        expect(engine.ball.passFlight?.prepared).toBeUndefined();
+        expect(controlled()).toBe('blue_ATA');
+      }
+      if (scenario === 'blur') expect(engine.ball.passFlight?.prepared).toBeUndefined();
+
+      for (let i = 0; engine.ball.reception === undefined && i < 35; i++) advance();
+      expect(engine.ball.reception).toBeDefined();
+      if (scenario === 'pass' || scenario === 'shot') {
+        expect(engine.ball.reception).toMatchObject({ athleteId: 'blue_ALA_N', firstTime: scenario });
+        expect(engine.ball.ownerId).toBeNull();
+        expect(engine.ball.passFlight?.prepared).toBeUndefined();
+        if (scenario === 'pass') {
+          expect(controlled()).toBe('blue_ATA');
+          expect(engine.ball.vx).toBeLessThan(-500);
+        } else {
+          expect(engine.ball.vy).toBeCloseTo(-730);
+          expect(engine.ball.vz).toBe(140);
+          advance();
+          expect(engine.ball.y).toBeLessThan(350);
+          expect(engine.ball.vz).toBeLessThan(140);
+        }
+      } else {
+        expect(engine.ball.reception?.firstTime).toBeUndefined();
+        expect(engine.ball.passFlight).toBeUndefined();
+        expect(engine.ball.reception?.athleteId).toBe(scenario === 'intercepted' ? 'white_DEF' : 'blue_ALA_N');
+        if (scenario === 'manual') expect(controlled()).toBe('blue_ATA');
+        if (scenario === 'intercepted') {
+          const receiver = player('blue_ALA_N');
+          Object.assign(engine.ball, { ownerId: null, x: receiver.x, y: receiver.y, z: 0, vx: 0, vy: 0, vz: 0 });
+          advance();
+          expect(engine.ball.ownerId).toBe(receiver.id);
+          expect(engine.ball.reception?.firstTime).toBeUndefined();
+        }
+      }
+    } finally {
+      manager.stopLoop();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe('SIR-243: regressão do input entre ticks da SIR-242', () => {
   it('consome cada pressão de J/Z uma vez mesmo com a soltura no mesmo tick', () => {
     vi.useFakeTimers();

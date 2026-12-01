@@ -46,6 +46,8 @@ Em `J/Z`, a assistência serve ao pé de um colega parado ou à frente de quem c
 
 Na recepção da bola, deixe a direção neutra para amortecer ou pressione a direção desejada para orientar o primeiro toque do atleta controlado. Uma bola forte pode escapar, especialmente ao mudar sua trajetória contra o movimento.
 
+O cursor acompanha o receptor de um passe assistido. Durante a viagem da bola, use a direção para ajustar a recepção, `J/Z` para preparar um passe de primeira ou solte `K/X` para preparar um chute de primeira com a carga acumulada. Sem direção, o passe de primeira mira no passador. Use `Q/Tab` para cancelar o toque preparado e escolher outro atleta.
+
 ## Deploy em `10.90.1.19:3055`
 
 O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`COOKIE_SECURE=false` no `.env` para HTTP LAN):

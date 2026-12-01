@@ -139,7 +139,7 @@ export class RoomManager {
         const p = room.participants.find((part) => part.userId === user.id);
         if (p) p.connected = true;
         if (existing && existing.ws !== ws) {
-          for (const match of room.activeMatches.values()) match.inputsByUserId.delete(user.id);
+          for (const match of room.activeMatches.values()) this.clearPlayerInput(match, user.id);
         }
         this.broadcastRoomState(room);
       } else {
@@ -204,6 +204,7 @@ export class RoomManager {
         match.engine.phase !== 'paused_disconnect'
       ) {
         match.inputsByUserId.clear();
+        delete match.engine.ball.passFlight;
         match.engine.phaseBeforePause = match.engine.phase;
         match.engine.phase = 'paused_disconnect';
         match.engine.pausedReason = `Jogador desconectado`;
@@ -539,6 +540,14 @@ export class RoomManager {
     client.spectatingMatchId = matchId && room.activeMatches.has(matchId) ? matchId : null;
   }
 
+  private clearPlayerInput(match: ActiveMatchInstance, userId: number): void {
+    match.inputsByUserId.delete(userId);
+    const flight = match.engine.ball.passFlight;
+    if (flight && (flight.team === 'blue' ? match.blueUserId : match.whiteUserId) === userId) {
+      delete flight.prepared;
+    }
+  }
+
   private updateMatchInput(client: ConnectedClient, matchId: string, rawInput: MatchInput): void {
     if (!client.roomCode) return;
     const room = this.rooms.get(client.roomCode);
@@ -547,7 +556,7 @@ export class RoomManager {
     if (match.blueUserId !== client.user.id && match.whiteUserId !== client.user.id) return;
     const userId = client.user.id;
     if (rawInput?.reset === true) {
-      match.inputsByUserId.delete(userId);
+      this.clearPlayerInput(match, userId);
       return;
     }
     if (match.engine.phase === 'finished' || match.engine.phase === 'paused_disconnect' ||
@@ -558,6 +567,14 @@ export class RoomManager {
     const buffer = match.inputsByUserId.get(userId) ?? { movement, actions: [] };
     buffer.movement = movement;
     const phase = match.engine.phase;
+    const flight = match.engine.ball.passFlight;
+    if (input.switchPlayer && flight && !flight.manualOverride
+      && (flight.team === 'blue' ? match.blueUserId : match.whiteUserId) === userId) {
+      // A escolha manual substitui os comandos que aguardavam este primeiro toque.
+      buffer.actions.length = 0;
+      delete flight.prepared;
+      flight.manualOverride = true;
+    }
     const acceptsActions = phase === 'playing' || phase === 'corner' || phase === 'goal_kick';
     const hasAction = input.pass || input.switchPlayer || input.lob || input.tackle || input.shootCharge > 0;
     if (acceptsActions && hasAction && buffer.actions.length < MAX_PENDING_ACTIONS) {
@@ -729,6 +746,7 @@ export class RoomManager {
     if (match.persisted) return;
     match.persisted = true;
     match.inputsByUserId.clear();
+    delete match.engine.ball.passFlight;
 
     const { scoreBlue, scoreWhite, maxDeficitBlue, maxDeficitWhite } = match.engine;
     const winnerSide: 'blue' | 'white' | 'draw' =

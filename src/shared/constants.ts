@@ -62,6 +62,8 @@ export const PASS_ASSIST_MOVING_SPEED = 600;
 export const PASS_ASSIST_SPEED_PER_UNIT = 2.65;
 export const PASS_ASSIST_MAX_TICKS = 24;
 export const PASS_ASSIST_CONTACT_MARGIN = 9;
+export const PASS_RECEIVER_FLIGHT_TICKS = 60;
+export const FIRST_TOUCH_INPUT_TICKS = 18;
 // Primeiro domínio. Altura em unidades de campo, impacto e toques em unidades/s.
 export const RECEPTION_MAX_HEIGHT = 28;
 export const RECEPTION_MAX_IMPACT = 560;

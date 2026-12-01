@@ -681,6 +681,43 @@ describe('SIR-247: primeiro domínio', () => {
   });
 });
 
+describe('SIR-248: validade do comando preparado', () => {
+  it('preserva a escolha manual mesmo quando o receptor domina normalmente', () => {
+    const state = createInitialMatchState('sir-248-manual', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 400, y: 350 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_N')!, { x: 500, y: 350 });
+    Object.assign(state.ball, { x: 400, y: 350, ownerId: 'blue_ATA' });
+    stepMatch(state, { blue_ATA: { pass: true } }, FIXED_DT);
+    stepMatch(state, { blue_ALA_N: { pass: true } }, FIXED_DT);
+    stepMatch(state, { blue_ALA_N: { switchPlayer: true } }, FIXED_DT);
+    const active = () => state.athletes.find(({ team, isControlled }) => team === 'blue' && isControlled)?.id;
+    expect(active()).toBe('blue_ATA');
+    for (let tick = 0; state.ball.ownerId === null && tick < 30; tick++) stepMatch(state, {}, FIXED_DT);
+    expect(state.ball.ownerId).toBe('blue_ALA_N');
+    expect(state.ball.reception?.firstTime).toBeUndefined();
+    expect(active()).toBe('blue_ATA');
+  });
+
+  it('expira o comando adiantado num passe longo e apenas domina ao chegar', () => {
+    const state = createInitialMatchState('sir-248-expire', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 400, y: 350 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_N')!, { x: 700, y: 350 });
+    Object.assign(state.athletes.find(({ id }) => id === 'white_ATA')!, { y: 450 });
+    Object.assign(state.ball, { x: 400, y: 350, ownerId: 'blue_ATA' });
+    stepMatch(state, { blue_ATA: { pass: true } }, FIXED_DT);
+    stepMatch(state, { blue_ALA_N: { shootCharge: 1 } }, FIXED_DT);
+    expect(state.ball.passFlight?.prepared?.kind).toBe('shot');
+    for (let tick = 0; tick < 19; tick++) stepMatch(state, {}, FIXED_DT);
+    expect(state.ball.passFlight?.prepared).toBeUndefined();
+    for (let tick = 0; state.ball.ownerId === null && tick < 60; tick++) stepMatch(state, {}, FIXED_DT);
+    expect(state.ball.ownerId).toBe('blue_ALA_N');
+    expect(state.ball.reception?.firstTime).toBeUndefined();
+    expect(state.ball.vx).toBe(0);
+  });
+});
+
 describe('SIR-242: lances de referência a 60 Hz', () => {
   const cases = ['passe ao pé', 'ala correndo', 'tabela A–B–A', 'giro de 90°', 'disputa', 'lançamento'] as const;
   type Play = typeof cases[number];
@@ -727,15 +764,13 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
           const controlled = state.athletes.find((a) => a.team === 'blue' && a.isControlled)!;
           inputs[controlled.id] = { pass: true };
         }
-        if (firstContactTick !== undefined && tick === firstContactTick + 1 && state.ball.ownerId === receiver.id) {
-          inputs[receiver.id] = { dx: direction === 1 ? -1 : 1, pass: true };
-        }
+
       }
 
       const before = state.ball.ownerId;
       stepMatch(state, inputs, FIXED_DT);
       const owner = state.ball.ownerId;
-      if (before === null && owner !== null) firstContactTick ??= tick;
+      if ((before === null && owner !== null) || state.ball.reception?.tick === state.tick) firstContactTick ??= tick;
       frames.push({
         tick,
         inputs,
@@ -749,6 +784,7 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
     const events = frames.filter((frame, i) =>
       frame.ball.ownerId !== (i === 0 ? passer.id : frames[i - 1].ball.ownerId)
       || frame.controlled !== (frames[i - 1]?.controlled ?? passer.id)
+      || frame.ball.reception?.tick === frame.tick
       || (play !== 'giro de 90°' && Object.keys(frame.inputs).some((id) => frame.inputs[id].pass || frame.inputs[id].lob))
       || (play === 'giro de 90°' && [1, 6, 7, 8, 9, 14].includes(frame.tick)),
     );
@@ -784,6 +820,15 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
           expect(contact!.ball.y).toBeLessThan(contact!.receiver.y);
           expect(result.frames[0].ball.vy).toBeLessThan(-100);
         }
+      }
+
+      if (play === 'tabela A–B–A') {
+        expect(result.frames[0].controlled).toBe('blue_ALA_N');
+        const contact = result.frames.find(({ tick }) => tick === result.firstContactTick);
+        expect(contact?.ball.reception).toMatchObject({ athleteId: 'blue_ALA_N', firstTime: 'pass' });
+        expect(contact?.ball.ownerId).toBeNull();
+        expect((contact?.ball.vx ?? 0) * (mirrored ? -1 : 1)).toBeLessThan(-500);
+        expect(result.frames.slice(contact!.tick).some(({ ball }) => ball.ownerId === 'blue_ATA')).toBe(true);
       }
 
       if (play === 'giro de 90°') {

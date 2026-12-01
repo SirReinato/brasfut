@@ -186,6 +186,16 @@ No lançamento espelhado da SIR-242, o ala domina na descida no tick 44, a 1,86 
 
 ---
 
+### Controle antecipado e primeiro toque
+
+A SIR-248 registra o passador, a equipe e o receptor de linha previsto em `BallState.passFlight`. A bola tem até 60 ticks para chegar ao receptor previsto. O cursor acompanha o passe assistido e, com direção neutra, o atleta aproxima-se do ponto previsto. O comando explícito de direção permite ajustar a corrida e orientar o domínio.
+
+Durante o passe aliado, `J/Z` prepara passe de primeira e soltar `K/X` prepara chute de primeira com a carga capturada. Só o receptor previsto pode consumir o comando no contato, até 18 ticks após a entrada. Sem mira direcional, a devolução aponta para o passador. `Q/Tab` limpa os comandos de recepção pendentes, troca o cursor e mantém a escolha manual durante aquele passe. Interceptação, desvio, bola parada e troca de partida descartam o contexto. Perder foco ou trocar a conexão invalida o comando do usuário.
+
+Na tabela espelhada da SIR-242, o cursor chega ao ala no tick 1. O comando do tick 5 gera devolução no contato do tick 10, e o atacante recebe no 16. A SIR-242 exigia outro comando no tick 8 depois do domínio no 7.
+
+---
+
 ## 2. Stack técnica
 
 | Camada | Tecnologia | Observações |
@@ -420,3 +430,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-245:** Condução por contatos espaçados, toques mais longos no sprint, disputa da bola exposta e retomada após parada. Giro de 90°, inversão, paredão e reposição verificados no Vitest. |
 | 2026-12-01 | Agente IA | **SIR-246:** Passe rasteiro ao pé e antecipação limitada para colegas em corrida. Cone direcional, passe livre e interceptação verificados nos lances espelhados da SIR-242. |
 | 2026-12-01 | Agente IA | **SIR-247:** Primeiro domínio amortecido, orientado ou com sobra conforme o contato. Lançamento e disputa simultânea da SIR-242 verificados com as ordens normal e invertida. |
+| 2026-12-01 | Agente IA | **SIR-248:** Controle antecipado em passe, devolução e chute de primeira, janela do comando e cancelamento por interceptação ou troca manual. |
