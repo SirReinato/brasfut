@@ -168,6 +168,14 @@ No lance espelhado da SIR-242, a bola viaja 3,00 unidades no tick do giro, contr
 
 ---
 
+### Passe rasteiro ao pé e em corrida
+
+A SIR-246 mira a partir da posição real da bola. A direção pressionada define o cone de assistência. Na ausência de direção explícita, vale a orientação do atleta. O passe escolhe colegas a até 350 unidades e considera o alinhamento tanto na posição atual quanto na prevista, com preferência pela menor distância quando o alinhamento é semelhante. Se faltar um alvo no cone, a bola segue livre na direção escolhida. A previsão usa direção, velocidade e as regras normais de movimento, com os limites do campo e até 24 ticks de antecipação. O passe rasteiro usa a rolagem no chão, com velocidade inicial ajustada à distância e à movimentação do receptor.
+
+No roteiro espelhado da SIR-242, o passe ao pé continua chegando ao ala parado e o domínio passa do tick 7 ao 11. Na corrida transversal, o adversário recolhia no tick 35. Com assistência, o ala recebe no tick 14, com a bola 2,65 unidades à frente no eixo da corrida. Um defensor posto na linha corta o mesmo passe no tick 6 em ambos os lados. Roteiro e medições ficam em `00-anything/04 - plano de jogabilidade 2026-12-01/`.
+
+---
+
 ## 2. Stack técnica
 
 | Camada | Tecnologia | Observações |
@@ -400,3 +408,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-243:** Ações do teclado são emitidas uma vez, enfileiradas com a direção do toque e consumidas em ordem. Cobertura de toques entre ticks, troca de conexão, troca de sala e cancelamento ao perder o foco. |
 | 2026-12-01 | Agente IA | **SIR-244:** Aceleração, frenagem e giro vetorial em oito direções para humano e IA. Comparação do giro de 90° com os mesmos comandos da SIR-242. |
 | 2026-12-01 | Agente IA | **SIR-245:** Condução por contatos espaçados, toques mais longos no sprint, disputa da bola exposta e retomada após parada. Giro de 90°, inversão, paredão e reposição verificados no Vitest. |
+| 2026-12-01 | Agente IA | **SIR-246:** Passe rasteiro ao pé e antecipação limitada para colegas em corrida. Cone direcional, passe livre e interceptação verificados nos lances espelhados da SIR-242. |

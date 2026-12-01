@@ -42,6 +42,8 @@ O atleta reage no primeiro passo e acelera até a velocidade de corrida. Frear e
 
 Andando, o atleta mantém a bola perto com toques curtos. Em sprint, adianta a bola, o que dá ao adversário a chance de interceptar sem carrinho. Solte a direção para amortecer a bola se ela estiver ao alcance. Se o toque já a levou adiante, alcance-a para recuperar a posse.
 
+Em `J/Z`, a assistência serve ao pé de um colega parado ou à frente de quem corre. A direção pressionada escolhe o lado do passe, inclusive para trás. Se faltar um colega naquela direção, a bola segue livre.
+
 ## Deploy em `10.90.1.19:3055`
 
 O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`COOKIE_SECURE=false` no `.env` para HTTP LAN):

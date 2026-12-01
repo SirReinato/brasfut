@@ -498,11 +498,84 @@ describe('SIR-245: condução por toques', () => {
   });
 });
 
+describe('SIR-246: direção e cone do passe', () => {
+  it.each([1, -1] as const)('respeita passe explícito para trás (sentido de ataque: %i)', (side) => {
+    const state = createInitialMatchState('sir-246-back', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    state.attackSideFlipped = side === -1;
+    resetPositionsForKickoff(state);
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 600, y: 350 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_N')!, { x: 600 - side * 100, y: 350 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_S')!, { x: 600 - side * 80, y: 280 });
+    Object.assign(state.ball, { x: 600, y: 350, ownerId: 'blue_ATA' });
+    stepMatch(state, { blue_ATA: { dx: side === 1 ? -1 : 1, pass: true } }, FIXED_DT);
+    expect(state.ball.vx * side).toBeLessThan(0);
+    expect(state.ball.vy).toBe(0);
+    for (let tick = 0; state.ball.ownerId === null && tick < 30; tick++) stepMatch(state, {}, FIXED_DT);
+    expect(state.ball.ownerId).toBe('blue_ALA_N');
+  });
+
+  it.each([-1, 1] as const)('prioriza o lado comandado entre dois colegas elegíveis (dy: %i)', (dy) => {
+    const state = createInitialMatchState('sir-246-side', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 400, y: 350 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_N')!, { x: 500, y: 320 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_S')!, { x: 500, y: 380 });
+    Object.assign(state.ball, { x: 400, y: 350, ownerId: 'blue_ATA' });
+
+    stepMatch(state, { blue_ATA: { dx: 1, dy, pass: true } }, FIXED_DT);
+    expect(Math.abs(state.ball.vy / state.ball.vx)).toBeCloseTo(0.3);
+    for (let tick = 0; state.ball.ownerId === null && tick < 30; tick++) stepMatch(state, {}, FIXED_DT);
+    expect(state.ball.ownerId).toBe(dy === -1 ? 'blue_ALA_N' : 'blue_ALA_S');
+  });
+
+  it('ajusta a força para um passe ao pé mais longo', () => {
+    const state = createInitialMatchState('sir-246-range', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 400, y: 350 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_N')!, { x: 700, y: 350 });
+    Object.assign(state.athletes.find(({ id }) => id === 'white_ATA')!, { y: 450 });
+    Object.assign(state.ball, { x: 400, y: 350, ownerId: 'blue_ATA' });
+
+    stepMatch(state, { blue_ATA: { pass: true } }, FIXED_DT);
+    for (let tick = 0; state.ball.ownerId === null && tick < 75; tick++) stepMatch(state, {}, FIXED_DT);
+    expect(state.ball.ownerId).toBe('blue_ALA_N');
+    expect(state.ball.y).toBe(350);
+  });
+
+  it('limita a antecipação de quem corre contra o paredão', () => {
+    const state = createInitialMatchState('sir-246-wall', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 400, y: 100 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_N')!, { x: 500, y: 28 });
+    Object.assign(state.ball, { x: 400, y: 100, ownerId: 'blue_ATA' });
+    const runner = { dy: -1, sprint: true } as const;
+
+    stepMatch(state, { blue_ATA: { dx: 1, dy: -1, pass: true }, blue_ALA_N: runner }, FIXED_DT);
+    expect(state.ball.vy / state.ball.vx).toBeCloseTo(-0.84);
+    for (let tick = 0; state.ball.ownerId === null && tick < 30; tick++) {
+      stepMatch(state, { blue_ALA_N: runner }, FIXED_DT);
+    }
+    expect(state.ball.ownerId).toBe('blue_ALA_N');
+    expect(state.ball.y).toBeGreaterThan(10);
+  });
+
+  it('mantém a direção livre quando os colegas estão fora do cone', () => {
+    const state = createInitialMatchState('sir-246-free', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 600, y: 350 });
+    Object.assign(state.ball, { x: 600, y: 350, ownerId: 'blue_ATA' });
+    stepMatch(state, { blue_ATA: { dx: 1, pass: true } }, FIXED_DT);
+    expect(state.ball.vx).toBeGreaterThan(400);
+    expect(state.ball.vy).toBe(0);
+  });
+});
+
 describe('SIR-242: lances de referência a 60 Hz', () => {
   const cases = ['passe ao pé', 'ala correndo', 'tabela A–B–A', 'giro de 90°', 'disputa', 'lançamento'] as const;
   type Play = typeof cases[number];
 
-  function replay(play: Play, mirrored: boolean, reverseAthletes = false) {
+  function replay(play: Play, mirrored: boolean, reverseAthletes = false, intercept = false) {
     const state = createInitialMatchState('sir-242', 'pvp_1v1', 5);
     state.phase = 'playing';
     state.attackSideFlipped = mirrored;
@@ -516,7 +589,9 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
     const receiverX = play === 'lançamento' ? 680 : 500;
     Object.assign(passer, { x: orientX(400), y: 350 });
     Object.assign(receiver, { x: orientX(receiverX), y: 350 });
-    Object.assign(defender, { x: orientX(500), y: play === 'disputa' ? 350 : 475 });
+    Object.assign(defender, intercept
+      ? { x: orientX(454), y: 311 }
+      : { x: orientX(500), y: play === 'disputa' ? 350 : 475 });
     state.ball.ownerId = passer.id;
     Object.assign(state.ball, { x: passer.x, y: passer.y });
 
@@ -570,12 +645,36 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
     return { frames, events, firstContactTick, peakZ: Math.max(...frames.map(({ ball }) => ball.z)) };
   }
 
+  it.each([false, true])('SIR-246: o defensor intercepta o mesmo passe em corrida (espelhado: %s)', (mirrored) => {
+    const result = replay('ala correndo', mirrored, false, true);
+    expect(result.frames[0].ball).toEqual(replay('ala correndo', mirrored).frames[0].ball);
+    const contact = result.frames.find(({ tick }) => tick === result.firstContactTick);
+    expect(contact?.ball.ownerId).toBe('white_DEF');
+    expect(contact?.ball.lastTouchTeam).toBe('white');
+    if (process.env.BRASFUT_GAMEPLAY_BASELINE === '1') {
+      console.log('SIR-246 ' + JSON.stringify({ mirrored, firstContactTick: result.firstContactTick, contact }));
+    }
+  });
+
   it.each(cases)('%s produz o mesmo traço quando repetido em cada lado', (play) => {
     for (const mirrored of [false, true]) {
       const result = replay(play, mirrored);
       expect(replay(play, mirrored)).toEqual(result);
       expect(result.frames).toHaveLength(90);
       expect(result.frames.every(({ ball }) => Number.isFinite(ball.x + ball.y + ball.z))).toBe(true);
+
+      if (play === 'passe ao pé' || play === 'ala correndo') {
+        const contact = result.frames.find(({ tick }) => tick === result.firstContactTick);
+        expect(contact?.ball.ownerId).toBe('blue_ALA_N');
+        expect(contact?.controlled).toBe('blue_ALA_N');
+        if (play === 'passe ao pé') {
+          expect(contact?.ball.y).toBe(350);
+        } else {
+          expect(contact?.receiver.y).toBeLessThan(310);
+          expect(contact!.ball.y).toBeLessThan(contact!.receiver.y);
+          expect(result.frames[0].ball.vy).toBeLessThan(-100);
+        }
+      }
 
       if (play === 'giro de 90°') {
         const before = result.frames[5];

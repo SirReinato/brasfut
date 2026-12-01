@@ -17,6 +17,7 @@ import {
   DRIBBLE_SPRINT_STRIDE,
   DRIBBLE_WALK_BOOST,
   DRIBBLE_WALK_STRIDE,
+  FIXED_DT,
   GOAL_CELEBRATION_SEC,
   GOAL_HEIGHT_Z,
   GOAL_Y_MAX,
@@ -26,6 +27,12 @@ import {
   HALFTIME_SEC,
   LOB_SPEED_XY,
   LOB_SPEED_Z,
+  PASS_ASSIST_CONTACT_MARGIN,
+  PASS_ASSIST_MAX_DISTANCE,
+  PASS_ASSIST_MAX_TICKS,
+  PASS_ASSIST_MIN_ALIGNMENT,
+  PASS_ASSIST_MOVING_SPEED,
+  PASS_ASSIST_SPEED_PER_UNIT,
   PASS_SPEED,
   PAUSE_DEAD_BALL_TIMEOUT_SEC,
   PENALTY_AREA_WIDTH,
@@ -58,6 +65,8 @@ import type {
   PlayerInput,
   TeamSide,
 } from '../types.js';
+
+type AthleteInputs = Record<string, Partial<PlayerInput>>;
 
 const kickerLockMap = new WeakMap<MatchEngineState, { id: string; timer: number }>();
 
@@ -231,25 +240,58 @@ function switchControlledAthlete(athletes: AthleteState[], team: TeamSide, ballX
   setControlledAthlete(athletes, team, target.id);
 }
 
+function predictPassReceiver(
+  state: MatchEngineState,
+  receiver: AthleteState,
+  input: PlayerInput,
+  passSpeed: number,
+): AthleteState {
+  if (receiver.vx === 0 && receiver.vy === 0 && input.dx === 0 && input.dy === 0) return receiver;
+
+  const predicted = { ...receiver };
+  const { ball } = state;
+  let distanceRolled = 0;
+  let speed = passSpeed;
+  for (let tick = 0; tick < PASS_ASSIST_MAX_TICKS; tick++) {
+    distanceRolled += speed * FIXED_DT;
+    speed *= GROUND_FRICTION;
+    applyAthleteMovement(predicted, input, false, FIXED_DT, state.attackSideFlipped);
+    if (distanceRolled + PASS_ASSIST_CONTACT_MARGIN >= Math.hypot(predicted.x - ball.x, predicted.y - ball.y)) break;
+  }
+  return predicted;
+}
+
 function findBestPassTarget(
+  state: MatchEngineState,
   passer: AthleteState,
-  athletes: AthleteState[],
   aim: { nx: number; ny: number },
-): AthleteState | null {
-  const teammates = athletes.filter((a) => a.team === passer.team && a.id !== passer.id);
-  let best: AthleteState | null = null;
+  inputs: AthleteInputs,
+): { nx: number; ny: number; speed: number } | null {
+  const { ball } = state;
+  let best: { nx: number; ny: number; speed: number } | null = null;
   let bestScore = -Infinity;
 
-  for (const mate of teammates) {
-    const dx = mate.x - passer.x;
-    const dy = mate.y - passer.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 10) continue;
-    const dot = (dx / dist) * aim.nx + (dy / dist) * aim.ny;
-    const score = dot * 2 - dist / PITCH_WIDTH;
+  for (const mate of state.athletes) {
+    if (mate.team !== passer.team || mate.id === passer.id) continue;
+    const dx = mate.x - ball.x;
+    const dy = mate.y - ball.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < BALL_RADIUS || distance > PASS_ASSIST_MAX_DISTANCE) continue;
+    const currentAlignment = (dx * aim.nx + dy * aim.ny) / distance;
+    if (currentAlignment < PASS_ASSIST_MIN_ALIGNMENT) continue;
+
+    const input = clampInput(inputs[mate.id]);
+    const moving = mate.vx !== 0 || mate.vy !== 0 || input.dx !== 0 || input.dy !== 0;
+    const speed = Math.max(moving ? PASS_ASSIST_MOVING_SPEED : PASS_SPEED, distance * PASS_ASSIST_SPEED_PER_UNIT);
+    const predicted = predictPassReceiver(state, mate, input, speed);
+    const direction = normalize(predicted.x - ball.x, predicted.y - ball.y);
+    const alignment = direction.nx * aim.nx + direction.ny * aim.ny;
+    if (alignment < PASS_ASSIST_MIN_ALIGNMENT) continue;
+
+    const score = currentAlignment + alignment - distance / PITCH_WIDTH;
     if (score > bestScore) {
       bestScore = score;
-      best = mate;
+      best = { ...direction, speed };
     }
   }
   return best;
@@ -354,19 +396,21 @@ function applyAthleteMovement(
   }
 }
 
-function handleBallActions(state: MatchEngineState, owner: AthleteState, input: PlayerInput): void {
+function handleBallActions(
+  state: MatchEngineState,
+  owner: AthleteState,
+  input: PlayerInput,
+  inputs: AthleteInputs,
+): void {
   const aim = input.dx !== 0 || input.dy !== 0
     ? normalize(input.dx, input.dy)
     : normalize(owner.dirX, owner.dirY);
   if (input.pass) {
-    const target = findBestPassTarget(owner, state.athletes, aim);
-    const dir = target
-      ? normalize(target.x - owner.x, target.y - owner.y)
-      : aim;
+    const pass = findBestPassTarget(state, owner, aim, inputs) ?? { ...aim, speed: PASS_SPEED };
     setBallOwner(state.ball, null);
-    state.ball.vx = dir.nx * PASS_SPEED;
-    state.ball.vy = dir.ny * PASS_SPEED;
-    state.ball.vz = 30;
+    state.ball.vx = pass.nx * pass.speed;
+    state.ball.vy = pass.ny * pass.speed;
+    state.ball.vz = 0;
     state.ball.lastTouchTeam = owner.team;
     kickerLockMap.set(state, { id: owner.id, timer: 0.22 });
     return;
@@ -405,6 +449,7 @@ function touchControlledBall(
   owner: AthleteState,
   input: PlayerInput,
   distanceTravelled: number,
+  inputs: AthleteInputs,
 ): void {
   const { ball } = state;
   const dribble = ball.dribble ??= { distanceSinceTouch: 0 };
@@ -414,7 +459,7 @@ function touchControlledBall(
   if (Math.hypot(ball.x - owner.x, ball.y - owner.y) > DRIBBLE_CONTACT_RADIUS) return;
 
   if (input.pass || input.lob || input.shootCharge > 0) {
-    handleBallActions(state, owner, input);
+    handleBallActions(state, owner, input, inputs);
     return;
   }
 
@@ -534,7 +579,7 @@ function checkBoundaryAndGoals(state: MatchEngineState): void {
 
 export function stepMatch(
   state: MatchEngineState,
-  inputsByAthleteId: Record<string, Partial<PlayerInput>>,
+  inputsByAthleteId: AthleteInputs,
   dt: number,
 ): void {
   state.tick += 1;
@@ -622,6 +667,7 @@ export function stepMatch(
     }
   }
 
+  let possession: { athlete: AthleteState; input: PlayerInput; distance: number } | undefined;
   for (const athlete of state.athletes) {
     const input = clampInput(inputsByAthleteId[athlete.id]);
     const hasBall = state.ball.ownerId === athlete.id;
@@ -634,8 +680,12 @@ export function stepMatch(
     applyAthleteMovement(athlete, input, hasBall, dt, state.attackSideFlipped);
 
     if (hasBall) {
-      touchControlledBall(state, athlete, input, Math.hypot(athlete.x - x, athlete.y - y));
+      possession = { athlete, input, distance: Math.hypot(athlete.x - x, athlete.y - y) };
     }
+  }
+
+  if (possession) {
+    touchControlledBall(state, possession.athlete, possession.input, possession.distance, inputsByAthleteId);
   }
 
   // Disputa / tomada de bola e empurrão leve no carrinho

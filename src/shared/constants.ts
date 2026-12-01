@@ -55,6 +55,13 @@ export const TACKLE_COOLDOWN_SEC = 1.2;
 export const TACKLE_KNOCKBACK = 140;
 
 export const PASS_SPEED = 540;
+// Assistência do passe no chão. Distância em unidades de campo e velocidade em unidades/s.
+export const PASS_ASSIST_MIN_ALIGNMENT = 0.65;
+export const PASS_ASSIST_MAX_DISTANCE = 350;
+export const PASS_ASSIST_MOVING_SPEED = 600;
+export const PASS_ASSIST_SPEED_PER_UNIT = 2.65;
+export const PASS_ASSIST_MAX_TICKS = 24;
+export const PASS_ASSIST_CONTACT_MARGIN = 9;
 export const LOB_SPEED_XY = 430;
 export const LOB_SPEED_Z = 340;
 export const SHOT_MIN_SPEED = 520;
