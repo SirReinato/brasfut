@@ -52,6 +52,27 @@ export class PitchRenderer {
     const elapsed = performance.now() - this.lastSnapshotTime;
     const alpha = Math.max(0, Math.min(1, elapsed / (1000 / 30)));
 
+    // Candidato de troca de jogador quando o time controlado está sem a bola
+    let switchCandidateId: string | null = null;
+    if (controlledTeam) {
+      const owner = snap.athletes.find((a) => a.id === snap.ball.ownerId);
+      if (!owner || owner.team !== controlledTeam) {
+        const candidates = snap.athletes
+          .filter((a) => a.team === controlledTeam && a.role !== 'GK')
+          .sort(
+            (a, b) =>
+              Math.hypot(a.x - snap.ball.x, a.y - snap.ball.y) -
+              Math.hypot(b.x - snap.ball.x, b.y - snap.ball.y),
+          );
+        const current = candidates.find((a) => a.isControlled);
+        const target =
+          current && candidates[0]?.id === current.id && candidates.length > 1
+            ? candidates[1]
+            : candidates[0];
+        switchCandidateId = target?.id ?? null;
+      }
+    }
+
     // Ordena atletas por eixo Y para profundidade 2.5D
     const sortedAthletes = [...snap.athletes].sort((a, b) => a.y - b.y);
     for (const athlete of sortedAthletes) {
@@ -64,6 +85,18 @@ export class PitchRenderer {
       ctx.beginPath();
       ctx.ellipse(x, y + ATHLETE_RADIUS - 2, ATHLETE_RADIUS * 0.9, ATHLETE_RADIUS * 0.45, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      // Anel de auxílio para troca de jogador sem a bola
+      if (athlete.id === switchCandidateId) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(x, y, ATHLETE_RADIUS + 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Anel de cursor ativo
       if (athlete.isControlled && (!controlledTeam || athlete.team === controlledTeam)) {

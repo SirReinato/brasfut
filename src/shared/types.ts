@@ -34,6 +34,7 @@ export interface PlayerInput {
   dx: -1 | 0 | 1;
   dy: -1 | 0 | 1;
   pass: boolean;
+  switchPlayer?: boolean;
   shootCharge: number;
   lob: boolean;
   sprint: boolean;

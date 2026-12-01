@@ -651,6 +651,7 @@ export class RoomManager {
 
         const inputs = this.buildMatchInputs(match);
         stepMatch(match.engine, inputs, FIXED_DT);
+        this.consumeOneShotInputs(match);
 
         if ((match.engine.phase as string) === 'finished' && !match.persisted) {
           this.finalizeMatch(room, match, false);
@@ -692,6 +693,16 @@ export class RoomManager {
     }
 
     return combined;
+  }
+
+  private consumeOneShotInputs(match: ActiveMatchInstance): void {
+    for (const input of match.inputsByUserId.values()) {
+      input.pass = false;
+      input.switchPlayer = false;
+      input.lob = false;
+      input.tackle = false;
+      input.shootCharge = 0;
+    }
   }
 
   private finalizeMatch(room: InternalRoom, match: ActiveMatchInstance, isForfeit: boolean): void {

@@ -23,6 +23,8 @@ const GAME_CODES = new Set([
   'KeyX',
   'KeyL',
   'KeyC',
+  'KeyQ',
+  'Tab',
   'ShiftLeft',
   'ShiftRight',
   'Space',
@@ -59,6 +61,7 @@ export function useKeyboardControls({
       const dx: -1 | 0 | 1 = left && !right ? -1 : right && !left ? 1 : 0;
       const dy: -1 | 0 | 1 = up && !down ? -1 : down && !up ? 1 : 0;
       const pass = keys.has('KeyJ') || keys.has('KeyZ');
+      const switchPlayer = keys.has('KeyQ') || keys.has('Tab');
       const lobOrTackle = keys.has('KeyL') || keys.has('KeyC');
       const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('Space');
 
@@ -66,6 +69,7 @@ export function useKeyboardControls({
         dx,
         dy,
         pass,
+        switchPlayer,
         shootCharge: releaseShootCharge,
         lob: lobOrTackle,
         sprint,

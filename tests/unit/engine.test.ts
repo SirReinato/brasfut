@@ -218,4 +218,79 @@ describe('Avaliador Determinístico de Jogos Históricos', () => {
       }),
     ).toEqual(['GOLEADA', 'FINAL_DECISIVA']);
   });
+
+  it('executa passe sem o passador recapturar a bola no mesmo tick', () => {
+    const state = createInitialMatchState('m-pass', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    const ata = state.athletes.find((a) => a.id === 'blue_ATA')!;
+    const ala = state.athletes.find((a) => a.id === 'blue_ALA_N')!;
+    ata.x = 500;
+    ata.y = 350;
+    ata.dirX = 0;
+    ata.dirY = -1;
+    ala.x = 500;
+    ala.y = 200;
+    state.ball.ownerId = ata.id;
+
+    stepMatch(state, { blue_ATA: { pass: true } }, FIXED_DT);
+
+    expect(state.ball.ownerId).toBeNull();
+    expect(Math.hypot(state.ball.vx, state.ball.vy)).toBeGreaterThan(400);
+  });
+
+  it('transfere o controle automaticamente quando um companheiro pega a bola', () => {
+    const state = createInitialMatchState('m-auto-ctrl', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    const ata = state.athletes.find((a) => a.id === 'blue_ATA')!;
+    const def = state.athletes.find((a) => a.id === 'blue_DEF')!;
+    ata.isControlled = true;
+    def.isControlled = false;
+    state.ball = {
+      x: def.x,
+      y: def.y,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      ownerId: null,
+      lastTouchTeam: null,
+    };
+
+    stepMatch(state, {}, FIXED_DT);
+
+    expect(state.ball.ownerId).toBe(def.id);
+    expect(def.isControlled).toBe(true);
+    expect(ata.isControlled).toBe(false);
+  });
+
+  it('troca o atleta controlado ao acionar switchPlayer sem a bola', () => {
+    const state = createInitialMatchState('m-switch', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    const ata = state.athletes.find((a) => a.id === 'blue_ATA')!;
+    const def = state.athletes.find((a) => a.id === 'blue_DEF')!;
+    ata.isControlled = true;
+    def.isControlled = false;
+    state.ball.ownerId = null;
+    state.ball.x = def.x + 100;
+    state.ball.y = def.y;
+
+    stepMatch(state, { blue_ATA: { switchPlayer: true } }, FIXED_DT);
+
+    expect(def.isControlled).toBe(true);
+    expect(ata.isControlled).toBe(false);
+  });
+
+  it('mantém o goleiro restrito dentro da grande área', () => {
+    const state = createInitialMatchState('m-gk-bounds', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    const gk = state.athletes.find((a) => a.id === 'blue_GK')!;
+    gk.x = 300;
+    gk.y = 50;
+
+    stepMatch(state, { blue_GK: { dx: 1, dy: -1, sprint: true } }, FIXED_DT);
+
+    expect(gk.x).toBeLessThanOrEqual(165);
+    expect(gk.y).toBeGreaterThanOrEqual(175);
+    expect(gk.y).toBeLessThanOrEqual(525);
+  });
 });

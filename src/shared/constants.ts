@@ -4,6 +4,9 @@ export const PITCH_HEIGHT = 700;
 export const GOAL_Y_MIN = 270;
 export const GOAL_Y_MAX = 430;
 export const GOAL_HEIGHT_Z = 45;
+export const PENALTY_AREA_WIDTH = 165;
+export const PENALTY_AREA_Y_MIN = 175;
+export const PENALTY_AREA_Y_MAX = 525;
 
 export const TEAM_COLORS = {
   blue: '#0b2545',

@@ -17,6 +17,9 @@ import {
   LOB_SPEED_Z,
   PASS_SPEED,
   PAUSE_DEAD_BALL_TIMEOUT_SEC,
+  PENALTY_AREA_WIDTH,
+  PENALTY_AREA_Y_MAX,
+  PENALTY_AREA_Y_MIN,
   PITCH_HEIGHT,
   PITCH_WIDTH,
   SET_PIECE_TIMER_SEC,
@@ -44,6 +47,8 @@ import type {
   TeamSide,
 } from '../types.js';
 
+const kickerLockMap = new WeakMap<MatchEngineState, { id: string; timer: number }>();
+
 const ROLES: AthleteRole[] = ['GK', 'DEF', 'ALA_N', 'ALA_S', 'ATA'];
 
 const BASE_POSITIONS: Record<AthleteRole, { x: number; y: number }> = {
@@ -67,6 +72,7 @@ export function clampInput(raw: Partial<PlayerInput> | undefined): PlayerInput {
     dx: clampAxis(raw?.dx),
     dy: clampAxis(raw?.dy),
     pass: Boolean(raw?.pass),
+    switchPlayer: Boolean(raw?.switchPlayer),
     shootCharge,
     lob: Boolean(raw?.lob),
     sprint: Boolean(raw?.sprint),
@@ -191,6 +197,14 @@ function normalize(dx: number, dy: number): { nx: number; ny: number } {
   return { nx: dx / len, ny: dy / len };
 }
 
+function setControlledAthlete(athletes: AthleteState[], team: TeamSide, targetId: string): void {
+  for (const a of athletes) {
+    if (a.team === team) {
+      a.isControlled = a.id === targetId;
+    }
+  }
+}
+
 function switchControlledAthlete(athletes: AthleteState[], team: TeamSide, ballX: number, ballY: number): void {
   const candidates = athletes.filter((a) => a.team === team && a.role !== 'GK');
   if (candidates.length === 0) return;
@@ -202,11 +216,7 @@ function switchControlledAthlete(athletes: AthleteState[], team: TeamSide, ballX
     ? candidates[1]
     : candidates[0];
 
-  for (const a of athletes) {
-    if (a.team === team) {
-      a.isControlled = a.id === target.id;
-    }
-  }
+  setControlledAthlete(athletes, team, target.id);
 }
 
 function findBestPassTarget(passer: AthleteState, athletes: AthleteState[]): AthleteState | null {
@@ -229,7 +239,13 @@ function findBestPassTarget(passer: AthleteState, athletes: AthleteState[]): Ath
   return best;
 }
 
-function applyAthleteMovement(athlete: AthleteState, input: PlayerInput, hasBall: boolean, dt: number): void {
+function applyAthleteMovement(
+  athlete: AthleteState,
+  input: PlayerInput,
+  hasBall: boolean,
+  dt: number,
+  attackSideFlipped: boolean,
+): void {
   if (athlete.tackleCooldown > 0) {
     athlete.tackleCooldown = Math.max(0, athlete.tackleCooldown - dt);
   }
@@ -270,8 +286,19 @@ function applyAthleteMovement(athlete: AthleteState, input: PlayerInput, hasBall
     }
   }
 
-  athlete.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, athlete.x));
-  athlete.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, athlete.y));
+  if (athlete.role === 'GK') {
+    const attackDir = getAttackDirection(athlete.team, attackSideFlipped);
+    const minX = attackDir === 1 ? ATHLETE_RADIUS : PITCH_WIDTH - PENALTY_AREA_WIDTH + ATHLETE_RADIUS;
+    const maxX = attackDir === 1 ? PENALTY_AREA_WIDTH - ATHLETE_RADIUS : PITCH_WIDTH - ATHLETE_RADIUS;
+    athlete.x = Math.max(minX, Math.min(maxX, athlete.x));
+    athlete.y = Math.max(
+      PENALTY_AREA_Y_MIN + ATHLETE_RADIUS,
+      Math.min(PENALTY_AREA_Y_MAX - ATHLETE_RADIUS, athlete.y),
+    );
+  } else {
+    athlete.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, athlete.x));
+    athlete.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, athlete.y));
+  }
 }
 
 function handleBallActions(state: MatchEngineState, owner: AthleteState, input: PlayerInput): void {
@@ -285,6 +312,7 @@ function handleBallActions(state: MatchEngineState, owner: AthleteState, input: 
     state.ball.vy = dir.ny * PASS_SPEED;
     state.ball.vz = 30;
     state.ball.lastTouchTeam = owner.team;
+    kickerLockMap.set(state, { id: owner.id, timer: 0.22 });
     return;
   }
 
@@ -295,6 +323,7 @@ function handleBallActions(state: MatchEngineState, owner: AthleteState, input: 
     state.ball.vy = ny * LOB_SPEED_XY;
     state.ball.vz = LOB_SPEED_Z;
     state.ball.lastTouchTeam = owner.team;
+    kickerLockMap.set(state, { id: owner.id, timer: 0.22 });
     return;
   }
 
@@ -306,6 +335,7 @@ function handleBallActions(state: MatchEngineState, owner: AthleteState, input: 
     state.ball.vy = ny * speed;
     state.ball.vz = Math.max(40, SHOT_MAX_Z * input.shootCharge);
     state.ball.lastTouchTeam = owner.team;
+    kickerLockMap.set(state, { id: owner.id, timer: 0.22 });
   }
 }
 
@@ -485,15 +515,23 @@ export function stepMatch(
   }
 
   // Movimentação de atletas e ações sem/com bola
+  const activeLock = kickerLockMap.get(state);
+  if (activeLock) {
+    activeLock.timer = Math.max(0, activeLock.timer - dt);
+    if (activeLock.timer <= 0) {
+      kickerLockMap.delete(state);
+    }
+  }
+
   for (const athlete of state.athletes) {
     const input = clampInput(inputsByAthleteId[athlete.id]);
     const hasBall = state.ball.ownerId === athlete.id;
 
-    if (!hasBall && input.pass && athlete.isControlled) {
+    if (!hasBall && (input.switchPlayer || input.pass) && athlete.isControlled) {
       switchControlledAthlete(state.athletes, athlete.team, state.ball.x, state.ball.y);
     }
 
-    applyAthleteMovement(athlete, input, hasBall, dt);
+    applyAthleteMovement(athlete, input, hasBall, dt, state.attackSideFlipped);
 
     if (hasBall) {
       state.ball.x = athlete.x + athlete.dirX * (ATHLETE_RADIUS + BALL_RADIUS * 0.6);
@@ -506,14 +544,19 @@ export function stepMatch(
   }
 
   // Disputa / tomada de bola e empurrão leve no carrinho
+  const pickupLock = kickerLockMap.get(state);
   for (const athlete of state.athletes) {
     if (state.ball.ownerId === athlete.id) continue;
+    if (pickupLock && pickupLock.timer > 0 && pickupLock.id === athlete.id) continue;
     const distToBall = Math.hypot(athlete.x - state.ball.x, athlete.y - state.ball.y);
 
     if (distToBall <= ATHLETE_RADIUS + BALL_RADIUS && state.ball.z <= 28) {
       if (state.ball.ownerId === null) {
         state.ball.ownerId = athlete.id;
         state.ball.lastTouchTeam = athlete.team;
+        if (athlete.role !== 'GK') {
+          setControlledAthlete(state.athletes, athlete.team, athlete.id);
+        }
       } else if (athlete.tackleTimer > 0) {
         const currentOwner = state.athletes.find((a) => a.id === state.ball.ownerId);
         if (currentOwner && currentOwner.team !== athlete.team) {
@@ -522,6 +565,9 @@ export function stepMatch(
           currentOwner.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, currentOwner.y + ny * TACKLE_KNOCKBACK * 0.25));
           state.ball.ownerId = athlete.id;
           state.ball.lastTouchTeam = athlete.team;
+          if (athlete.role !== 'GK') {
+            setControlledAthlete(state.athletes, athlete.team, athlete.id);
+          }
         }
       }
     }

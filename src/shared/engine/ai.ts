@@ -1,6 +1,10 @@
 import {
+  ATHLETE_RADIUS,
   GOAL_Y_MAX,
   GOAL_Y_MIN,
+  PENALTY_AREA_WIDTH,
+  PENALTY_AREA_Y_MAX,
+  PENALTY_AREA_Y_MIN,
   PITCH_HEIGHT,
   PITCH_WIDTH,
 } from '../constants.js';
@@ -122,11 +126,21 @@ export function computeAiInputs(
         continue;
       }
 
-      const gkX = attackDir === 1 ? 55 : PITCH_WIDTH - 55;
-      const clampedBallY = Math.max(GOAL_Y_MIN - 15, Math.min(GOAL_Y_MAX + 15, state.ball.y));
-      const ballVeryClose = Math.hypot(state.ball.x - gkX, state.ball.y - athlete.y) < 130;
-      const targetX = ballVeryClose ? state.ball.x : gkX;
-      const targetY = ballVeryClose ? state.ball.y : clampedBallY;
+      const gkX = attackDir === 1 ? 45 : PITCH_WIDTH - 45;
+      const areaMinX = attackDir === 1 ? ATHLETE_RADIUS : PITCH_WIDTH - PENALTY_AREA_WIDTH + ATHLETE_RADIUS;
+      const areaMaxX = attackDir === 1 ? PENALTY_AREA_WIDTH - ATHLETE_RADIUS : PITCH_WIDTH - ATHLETE_RADIUS;
+      const clampedBallY = Math.max(GOAL_Y_MIN - 10, Math.min(GOAL_Y_MAX + 10, state.ball.y));
+      const ballInArea =
+        state.ball.x >= areaMinX - ATHLETE_RADIUS &&
+        state.ball.x <= areaMaxX + ATHLETE_RADIUS &&
+        state.ball.y >= PENALTY_AREA_Y_MIN &&
+        state.ball.y <= PENALTY_AREA_Y_MAX;
+      const targetX = ballInArea
+        ? Math.max(areaMinX, Math.min(areaMaxX, state.ball.x))
+        : gkX;
+      const targetY = ballInArea
+        ? Math.max(PENALTY_AREA_Y_MIN + ATHLETE_RADIUS, Math.min(PENALTY_AREA_Y_MAX - ATHLETE_RADIUS, state.ball.y))
+        : clampedBallY;
 
       result[athlete.id] = {
         dx: toAxis(targetX - athlete.x, 4),
@@ -134,7 +148,7 @@ export function computeAiInputs(
         pass: false,
         shootCharge: 0,
         lob: false,
-        sprint: ballVeryClose,
+        sprint: ballInArea,
         tackle: false,
       };
       continue;
