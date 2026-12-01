@@ -30,6 +30,11 @@ export const ATHLETE_RADIUS = 16;
 export const ATHLETE_BASE_SPEED = 235;
 export const ATHLETE_SPRINT_MULTIPLIER = 1.42;
 export const ATHLETE_DRIBBLE_PENALTY = 0.92;
+// Variação máxima da velocidade em unidades de campo por segundo ao quadrado.
+export const ATHLETE_ACCELERATION = 3600;
+export const ATHLETE_BRAKING = 4800;
+export const ATHLETE_TURN_RATE = 4200;
+export const ATHLETE_SPRINT_TURN_RATE = 3300;
 
 export const STAMINA_MAX = 100;
 export const STAMINA_DRAIN_PER_SEC = 28;

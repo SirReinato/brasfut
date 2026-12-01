@@ -38,6 +38,8 @@ Copie `.env.example` para `.env.local` (desenvolvimento) ou `.env` (Docker).
 
 Toques rápidos em passe, troca, lançamento e carrinho são registrados na pressão da tecla. O chute é registrado ao soltar. Segurar uma tecla de ação enquanto muda a direção gera um único comando. Ao perder o foco, o jogo cancela comandos pendentes e a carga do chute.
 
+O atleta reage no primeiro passo e acelera até a velocidade de corrida. Frear e inverter em sprint exigem espaço. Uma direção pressionada junto ao passe, chute ou lançamento orienta a ação imediatamente durante o giro.
+
 ## Deploy em `10.90.1.19:3055`
 
 O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`COOKIE_SECURE=false` no `.env` para HTTP LAN):

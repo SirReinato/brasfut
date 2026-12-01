@@ -152,6 +152,14 @@ Na comparação da SIR-243, o toque curto e o toque mantido da SIR-242 seleciona
 
 ---
 
+### Aceleração, frenagem e giro
+
+A SIR-244 limita a variação do vetor de velocidade a cada tick. Os coeficientes em `src/shared/constants.ts` são 3600 unidades de campo/s² para arrancada, 4800 para frenagem, 4200 para giro comum e 3300 para giro em sprint. A direção visual acompanha o movimento. Passe, chute e lançamento com direção explícita usam a mira do comando imediatamente. O carrinho conserva seu impulso e temporização próprios. Humano e IA usam o mesmo movimento.
+
+No giro espelhado da SIR-242, o sprint com bola muda de eixo no tick 7. O motor anterior ia de (307,0; 0) a (0; −307,0) unidades/s no mesmo tick. A SIR-244 chega a (268,1; −38,9) no tick 7 e a (0; −307,0) no tick 14. O deslocamento da bola no tick do giro cai de 34,9 para 5,7 unidades. Sem bola, a velocidade-alvo chega em 4 ticks andando e em 6 no sprint. Soltar a direção em sprint para em 5 ticks, após 8,91 unidades. O giro de 90° andando avança 7,42 unidades na direção anterior, e inverter em sprint exige 14,12.
+
+---
+
 ## 2. Stack técnica
 
 | Camada | Tecnologia | Observações |
@@ -382,3 +390,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-252 (v1.1.0):** Câmera móvel, atlas dos atletas, oclusão e indicadores reunidos na tag de entrega. A versão da interface, da API e do WebSocket vem do package.json. Deploy LAN via Docker Compose a partir da tag. |
 | 2026-12-01 | Agente IA | **SIR-242:** Referência da v1.1.0 com seis lances espelhados e teste de input entre ticks. Resultados registrados na seção de jogabilidade e roteiro local em 00-anything. |
 | 2026-12-01 | Agente IA | **SIR-243:** Ações do teclado são emitidas uma vez, enfileiradas com a direção do toque e consumidas em ordem. Cobertura de toques entre ticks, troca de conexão, troca de sala e cancelamento ao perder o foco. |
+| 2026-12-01 | Agente IA | **SIR-244:** Aceleração, frenagem e giro vetorial em oito direções para humano e IA. Comparação do giro de 90° com os mesmos comandos da SIR-242. |

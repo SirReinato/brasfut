@@ -1,9 +1,13 @@
 import {
   AIR_FRICTION,
+  ATHLETE_ACCELERATION,
   ATHLETE_BASE_SPEED,
+  ATHLETE_BRAKING,
   ATHLETE_DRIBBLE_PENALTY,
   ATHLETE_RADIUS,
   ATHLETE_SPRINT_MULTIPLIER,
+  ATHLETE_SPRINT_TURN_RATE,
+  ATHLETE_TURN_RATE,
   BALL_BOUNCE_Z,
   BALL_RADIUS,
   GOAL_CELEBRATION_SEC,
@@ -219,7 +223,11 @@ function switchControlledAthlete(athletes: AthleteState[], team: TeamSide, ballX
   setControlledAthlete(athletes, team, target.id);
 }
 
-function findBestPassTarget(passer: AthleteState, athletes: AthleteState[]): AthleteState | null {
+function findBestPassTarget(
+  passer: AthleteState,
+  athletes: AthleteState[],
+  aim: { nx: number; ny: number },
+): AthleteState | null {
   const teammates = athletes.filter((a) => a.team === passer.team && a.id !== passer.id);
   let best: AthleteState | null = null;
   let bestScore = -Infinity;
@@ -229,7 +237,7 @@ function findBestPassTarget(passer: AthleteState, athletes: AthleteState[]): Ath
     const dy = mate.y - passer.y;
     const dist = Math.hypot(dx, dy);
     if (dist < 10) continue;
-    const dot = (dx / dist) * passer.dirX + (dy / dist) * passer.dirY;
+    const dot = (dx / dist) * aim.nx + (dy / dist) * aim.ny;
     const score = dot * 2 - dist / PITCH_WIDTH;
     if (score > bestScore) {
       bestScore = score;
@@ -237,6 +245,38 @@ function findBestPassTarget(passer: AthleteState, athletes: AthleteState[]): Ath
     }
   }
   return best;
+}
+
+function approachAthleteVelocity(
+  athlete: AthleteState,
+  nx: number,
+  ny: number,
+  targetSpeed: number,
+  sprinting: boolean,
+  dt: number,
+): void {
+  const currentSpeed = Math.hypot(athlete.vx, athlete.vy);
+  const turning = targetSpeed > 0 && athlete.vx * nx + athlete.vy * ny < currentSpeed * 0.999;
+  let acceleration = ATHLETE_ACCELERATION;
+  if (turning) {
+    acceleration = sprinting || currentSpeed > ATHLETE_BASE_SPEED ? ATHLETE_SPRINT_TURN_RATE : ATHLETE_TURN_RATE;
+  } else if (targetSpeed < currentSpeed) {
+    acceleration = ATHLETE_BRAKING;
+  }
+
+  const targetX = nx * targetSpeed;
+  const targetY = ny * targetSpeed;
+  const changeX = targetX - athlete.vx;
+  const changeY = targetY - athlete.vy;
+  const distance = Math.hypot(changeX, changeY);
+  const maxChange = acceleration * dt;
+  if (distance <= maxChange) {
+    athlete.vx = targetX;
+    athlete.vy = targetY;
+  } else {
+    athlete.vx += changeX * maxChange / distance;
+    athlete.vy += changeY * maxChange / distance;
+  }
 }
 
 function applyAthleteMovement(
@@ -263,11 +303,6 @@ function applyAthleteMovement(
       athlete.vy = ny * TACKLE_SPEED;
     } else {
       const { nx, ny } = normalize(input.dx, input.dy);
-      if (nx !== 0 || ny !== 0) {
-        athlete.dirX = nx;
-        athlete.dirY = ny;
-      }
-
       const canSprint = input.sprint && athlete.stamina > 0 && (nx !== 0 || ny !== 0);
       if (canSprint) {
         athlete.stamina = Math.max(0, athlete.stamina - STAMINA_DRAIN_PER_SEC * dt);
@@ -275,17 +310,23 @@ function applyAthleteMovement(
         athlete.stamina = Math.min(STAMINA_MAX, athlete.stamina + STAMINA_REGEN_PER_SEC * dt);
       }
 
-      const speed = ATHLETE_BASE_SPEED
-        * (canSprint ? ATHLETE_SPRINT_MULTIPLIER : 1)
-        * (hasBall ? ATHLETE_DRIBBLE_PENALTY : 1);
-
-      athlete.vx = nx * speed;
-      athlete.vy = ny * speed;
+      const targetSpeed = (nx !== 0 || ny !== 0)
+        ? ATHLETE_BASE_SPEED
+          * (canSprint ? ATHLETE_SPRINT_MULTIPLIER : 1)
+          * (hasBall ? ATHLETE_DRIBBLE_PENALTY : 1)
+        : 0;
+      approachAthleteVelocity(athlete, nx, ny, targetSpeed, canSprint, dt);
+      const heading = normalize(athlete.vx, athlete.vy);
+      if (heading.nx !== 0 || heading.ny !== 0) {
+        athlete.dirX = heading.nx;
+        athlete.dirY = heading.ny;
+      }
       athlete.x += athlete.vx * dt;
       athlete.y += athlete.vy * dt;
     }
   }
 
+  const { x, y } = athlete;
   if (athlete.role === 'GK') {
     const attackDir = getAttackDirection(athlete.team, attackSideFlipped);
     const minX = attackDir === 1 ? ATHLETE_RADIUS : PITCH_WIDTH - PENALTY_AREA_WIDTH + ATHLETE_RADIUS;
@@ -299,14 +340,21 @@ function applyAthleteMovement(
     athlete.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, athlete.x));
     athlete.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, athlete.y));
   }
+  if (athlete.tackleTimer === 0) {
+    if (athlete.x !== x) athlete.vx = 0;
+    if (athlete.y !== y) athlete.vy = 0;
+  }
 }
 
 function handleBallActions(state: MatchEngineState, owner: AthleteState, input: PlayerInput): void {
+  const aim = input.dx !== 0 || input.dy !== 0
+    ? normalize(input.dx, input.dy)
+    : normalize(owner.dirX, owner.dirY);
   if (input.pass) {
-    const target = findBestPassTarget(owner, state.athletes);
+    const target = findBestPassTarget(owner, state.athletes, aim);
     const dir = target
       ? normalize(target.x - owner.x, target.y - owner.y)
-      : normalize(owner.dirX, owner.dirY);
+      : aim;
     state.ball.ownerId = null;
     state.ball.vx = dir.nx * PASS_SPEED;
     state.ball.vy = dir.ny * PASS_SPEED;
@@ -317,7 +365,7 @@ function handleBallActions(state: MatchEngineState, owner: AthleteState, input: 
   }
 
   if (input.lob) {
-    const { nx, ny } = normalize(input.dx || owner.dirX, input.dy || owner.dirY);
+    const { nx, ny } = aim;
     state.ball.ownerId = null;
     state.ball.vx = nx * LOB_SPEED_XY;
     state.ball.vy = ny * LOB_SPEED_XY;
@@ -328,7 +376,7 @@ function handleBallActions(state: MatchEngineState, owner: AthleteState, input: 
   }
 
   if (input.shootCharge > 0) {
-    const { nx, ny } = normalize(input.dx || owner.dirX, input.dy || owner.dirY);
+    const { nx, ny } = aim;
     const speed = SHOT_MIN_SPEED + (SHOT_MAX_SPEED - SHOT_MIN_SPEED) * input.shootCharge;
     state.ball.ownerId = null;
     state.ball.vx = nx * speed;

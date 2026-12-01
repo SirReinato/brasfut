@@ -299,6 +299,101 @@ describe('Avaliador Determinístico de Jogos Históricos', () => {
 });
 
 
+describe('SIR-244: aceleração e frenagem em oito direções', () => {
+  const directions = [
+    [-1, -1], [0, -1], [1, -1], [-1, 0],
+    [1, 0], [-1, 1], [0, 1], [1, 1],
+  ] as const;
+
+  function movement() {
+    const state = createInitialMatchState('sir-244', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    Object.assign(state.ball, { x: 100, y: 100 });
+    const athlete = state.athletes.find(({ id }) => id === 'blue_ATA')!;
+    return {
+      athlete,
+      step: (input: Partial<PlayerInput> = {}) => stepMatch(state, { [athlete.id]: input }, FIXED_DT),
+      speed: () => Math.hypot(athlete.vx, athlete.vy),
+    };
+  }
+
+  it.each(directions)('arranca no primeiro tick em (%i, %i) e tem o mesmo módulo nas diagonais', (dx, dy) => {
+    const { athlete, speed, step } = movement();
+    const start = { x: athlete.x, y: athlete.y };
+    step({ dx, dy });
+    expect(speed()).toBeCloseTo(60);
+    expect(athlete.x - start.x).toBeCloseTo(dx / Math.hypot(dx, dy));
+    expect(athlete.y - start.y).toBeCloseTo(dy / Math.hypot(dx, dy));
+    for (let tick = 2; tick <= 4; tick++) step({ dx, dy });
+    expect(speed()).toBeCloseTo(235);
+  });
+
+  it('usa o novo comando para mirar o passe enquanto o corpo ainda gira', () => {
+    const state = createInitialMatchState('sir-244-aim', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 400, y: 350, vx: 300 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_N')!, { x: 400, y: 250 });
+    Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_S')!, { x: 500, y: 350 });
+    state.ball.ownerId = 'blue_ATA';
+
+    stepMatch(state, { blue_ATA: { dy: -1, sprint: true, pass: true } }, FIXED_DT);
+
+    expect(state.ball.ownerId).toBeNull();
+    expect(state.ball.vy).toBeLessThan(-500);
+    expect(Math.abs(state.ball.vx)).toBeLessThan(40);
+  });
+
+  it('corta a velocidade contra o limite sem travar o movimento paralelo', () => {
+    const { athlete, step } = movement();
+    athlete.x = 17;
+    athlete.vx = -200;
+    step({ dx: -1 });
+    expect(athlete.x).toBe(16);
+    expect(athlete.vx).toBe(0);
+    step({ dy: 1 });
+    expect(athlete.x).toBe(16);
+    expect(athlete.vy).toBeCloseTo(60);
+  });
+
+  it('mede arrancada, frenagem e espaço para mudar de direção', () => {
+    const walking = movement();
+    const sprinting = movement();
+    for (let tick = 1; tick <= 6; tick++) {
+      walking.step({ dx: 1 });
+      sprinting.step({ dx: 1, sprint: true });
+      if (tick < 6) expect(sprinting.speed()).toBeLessThan(333.7);
+    }
+    expect(sprinting.speed()).toBeCloseTo(333.7);
+    expect(sprinting.athlete.stamina).toBeLessThan(walking.athlete.stamina);
+
+    const walkStart = walking.athlete.x;
+    const sprintStart = sprinting.athlete.x;
+    let walkTravel = 0;
+    let sprintTravel = 0;
+    for (let tick = 0; tick < 14; tick++) {
+      walking.step({ dy: -1 });
+      sprinting.step({ dx: -1, sprint: true });
+      walkTravel = Math.max(walkTravel, walking.athlete.x - walkStart);
+      sprintTravel = Math.max(sprintTravel, sprinting.athlete.x - sprintStart);
+    }
+    expect(walkTravel).toBeGreaterThan(0);
+    expect(sprintTravel).toBeGreaterThan(walkTravel);
+    expect(sprinting.athlete.vx).toBeCloseTo(-333.7);
+
+    const beforeBrake = sprinting.athlete.x;
+    for (let tick = 1; tick <= 5; tick++) {
+      const previous = sprinting.speed();
+      sprinting.step();
+      expect(sprinting.speed()).toBeLessThan(previous);
+    }
+    expect(sprinting.speed()).toBe(0);
+    expect(beforeBrake - sprinting.athlete.x).toBeCloseTo(8.91, 2);
+    if (process.env.BRASFUT_GAMEPLAY_BASELINE === '1') {
+      console.log('SIR-244 ' + JSON.stringify({ walkTravel, sprintTravel, sprintBrake: beforeBrake - sprinting.athlete.x }));
+    }
+  });
+});
+
 describe('SIR-242: lances de referência a 60 Hz', () => {
   const cases = ['passe ao pé', 'ala correndo', 'tabela A–B–A', 'giro de 90°', 'disputa', 'lançamento'] as const;
   type Play = typeof cases[number];
@@ -366,7 +461,7 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
       frame.ball.ownerId !== (i === 0 ? passer.id : frames[i - 1].ball.ownerId)
       || frame.controlled !== (frames[i - 1]?.controlled ?? passer.id)
       || (play !== 'giro de 90°' && Object.keys(frame.inputs).some((id) => frame.inputs[id].pass || frame.inputs[id].lob))
-      || (play === 'giro de 90°' && [1, 6, 7, 8].includes(frame.tick)),
+      || (play === 'giro de 90°' && [1, 6, 7, 8, 14].includes(frame.tick)),
     );
     return { frames, events, firstContactTick, peakZ: Math.max(...frames.map(({ ball }) => ball.z)) };
   }
@@ -377,6 +472,14 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
       expect(replay(play, mirrored)).toEqual(result);
       expect(result.frames).toHaveLength(90);
       expect(result.frames.every(({ ball }) => Number.isFinite(ball.x + ball.y + ball.z))).toBe(true);
+
+      if (play === 'giro de 90°') {
+        const before = result.frames[5];
+        const after = result.frames[6];
+        expect(Math.abs(after.velocity.x)).toBeGreaterThan(0);
+        expect(after.velocity.y).toBeLessThan(0);
+        expect(Math.hypot(after.ball.x - before.ball.x, after.ball.y - before.ball.y)).toBeLessThan(15);
+      }
 
       const reversed = play === 'disputa' ? replay(play, mirrored, true) : null;
       if (reversed) expect(replay(play, mirrored, true)).toEqual(reversed);
