@@ -63,6 +63,7 @@ const BotaoIniciarStl = styled.button`
   padding: ${({ theme }) => theme.buttons.primary.padding};
   border-radius: ${({ theme }) => theme.buttons.primary.borderRadius};
   font-weight: 600;
+  cursor: pointer;
 `;
 
 const ControlesBoxStl = styled.div`

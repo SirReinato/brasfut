@@ -48,6 +48,9 @@ test('redireciona não autenticados para /login, autentica admin e conecta WebSo
   await page.goto('/solo');
   await page.getByRole('button', { name: 'Iniciar Partida Solo' }).click();
   await expect(page.getByTestId('match-canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Encerrar e Voltar ao Lobby' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'Modo Solo (5x5 vs. Bot)' })).toBeVisible();
 
   expect(errors).toEqual([]);
 });

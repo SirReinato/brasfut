@@ -95,6 +95,10 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const sendMessage = useCallback((msg: ClientToServerMessage) => {
+    if (msg.type === 'room:leave') {
+      setRoomState(null);
+      latestSnapshotsRef.current.clear();
+    }
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(msg));
