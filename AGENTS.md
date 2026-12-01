@@ -90,7 +90,25 @@ O **Brasfut v1** é um jogo de futebol arcade **5x5 em 2D com sensação 2.5D** 
 
 * **Objetivo do projeto:** Oferecer partidas rápidas inspiradas no ritmo do Bomba Patch para a equipe interna na rede local, com dois times na v1 (**Azul Escuro** e **Branco**), controles exclusivos por teclado durante a partida, modo solo contra bot, salas LAN de até 5 jogadores (1v1 ou campeonato todos contra todos com rodadas paralelas e modo espectador/placar), login restrito gerenciado por administrador e histórico com recordes e jogos históricos.
 * **Público-alvo:** Equipe interna na rede local (até 5 jogadores simultâneos por sala).
-* **Status atual:** Fase de design concluída (`00-anything/01 - design brasfut v1 2026-11-27/design_draft.md`), projeto criado no Linear (`P-SIR-9`), aguardando scaffold inicial `v0.0.1`.
+* **Status atual:** v1.0.0 entregue na SIR-236. A evolução visual 2.5D está planejada nas issues SIR-237 a SIR-241.
+
+---
+
+### Evolução visual 2.5D após a v1.0.0
+
+O marco proposto é a **v1.1.0**. O objetivo é reconhecer a direção da corrida, o contato dos pés com o gramado e a trajetória da bola em uma câmera lateral elevada, com atletas de corpo inteiro e arte original inspirada no futebol de console dos anos 1990. O plano local está em `00-anything/03 - plano visual 2.5D 2026-12-01/plano.md`. As cinco issues abaixo pertencem ao projeto Brasfut no Linear e cada etapa depende da anterior.
+
+| Issue | Entrega e arquivos previstos | Critério de aceite |
+| --- | --- | --- |
+| [SIR-237](https://linear.app/sirreinato/issue/SIR-237/designgame-validar-camera-lateral-elevada-e-silhuetas-em-uma-jogada) | Criar `prototipo.html` na pasta do plano. Mostrar um atacante azul, um defensor branco e um lançamento. Comparar câmera fixa de campo inteiro com recorte de cerca de 75% da largura. | Jogadores identificam atleta ativo, direção e ponto de queda em tamanho real. Registrar duas capturas e aprovar ângulo, enquadramento e tamanho mínimo antes de produzir o atlas. |
+| [SIR-238](https://linear.app/sirreinato/issue/SIR-238/featgame-projetar-campo-traves-e-camera-em-canvas-2d) | Projetar campo, traves, linhas e sombras em `src/game/PitchProjection.ts` e `src/game/PitchRenderer.ts`. Cobrir a projeção em `tests/unit/projection.test.ts`. | Quatro escanteios e duas metas acessíveis, eixos do teclado coerentes após a troca de lado e sombra no mesmo ponto do chão ao variar apenas a altura da bola. |
+| [SIR-239](https://linear.app/sirreinato/issue/SIR-239/featart-produzir-atlas-original-dos-atletas-e-animacao-de-corrida) | Produzir o atlas original `public/art/athletes.png`, selecionar poses em `src/game/AthleteSprites.ts` e animar no renderizador. Partir de cinco vistas-base espelhadas, uma pose parada e quatro de corrida por vista. | Oito direções reconhecíveis, pés firmes ao parar e uniformes Azul Escuro e Branco distinguíveis mesmo sobrepostos. |
+| [SIR-240](https://linear.app/sirreinato/issue/SIR-240/featgame-integrar-bola-aerea-oclusao-cenario-e-indicadores) | Compor bola aérea, rede, postes, sombras e indicadores em `src/game/PitchRenderer.ts`. Carregar o atlas em `src/components/MatchCanvas/index.tsx` com representação alternativa durante carregamento ou falha. | Passe rasteiro, lançamento e bola na boca do gol aparecem à frente ou atrás das entidades corretas. Cursor ativo, candidato de Q/Tab, fôlego e carga de chute permanecem legíveis. |
+| [SIR-241](https://linear.app/sirreinato/issue/SIR-241/testgame-validar-legibilidade-desempenho-e-entrega-da-apresentacao-25d) | Validar extremos e redimensionamento em `tests/unit/projection.test.ts`, montagem do Canvas em `tests/e2e/rotas.spec.ts` e os mesmos lances em Solo, LAN e espectador. | Medir 60 s com dez atletas no equipamento LAN em 720p e 1080p. Registrar p95 e quadros acima de 33 ms. Meta inicial de p95 ≤ 20 ms em tela de 60 Hz. Anexar capturas, resultados de lint/build/Vitest/Playwright e verificação local de rollback pela tag anterior. |
+
+**Contrato de renderização.** O servidor simula o campo lógico de 1200×700. O cliente interpola os snapshots em coordenadas de mundo, projeta a cena no Canvas 2D e ordena os atletas pelos pés. A escala varia com a profundidade. A bola usa a altura `z` e a sombra usa o plano do gramado. A passada acompanha a distância percorrida por atleta e congela nas pausas. O HUD usa coordenadas de tela e as posições ficam no buffer mutável consumido por `requestAnimationFrame`.
+
+**Decisões do protótipo.** A hipótese inicial é câmera fixa com elevação aparente entre 35° e 45°, atletas próximos de 36–48 px em 720p e bola distante com pelo menos 6 px de diâmetro. Se o recorte móvel preservar as opções de passe, seguir a posição da bola no chão com amortecimento e limites nas bordas. A estimativa preliminar é de 6–12 dias úteis, dependendo da produção de arte. A aprovação visual e os testes de entrega orientam a publicação do marco.
 
 ---
 
@@ -310,3 +328,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-234:** Implementação de `src/game/PitchRenderer.ts` (Canvas 2D com altura `z`, sombras, mureta lateral e traves 2.5D), `src/game/SoundEffects.ts` (Web Audio API) e `src/components/MatchCanvas/index.tsx` (HUD <= 4Hz, `data-testid="match-canvas"`). |
 | 2026-12-01 | Agente IA | **SIR-235:** Implementação das telas completas em `src/pages/Home`, `src/pages/Solo`, `src/pages/Room`, `src/pages/History` e `src/pages/Admin`, integração em `src/routes/AppRoutes.tsx` e atualização do E2E `tests/e2e/rotas.spec.ts`. |
 | 2026-12-01 | Agente IA | **SIR-236 (v1.0.0):** E2E completo em `tests/e2e/rotas.spec.ts` (login, Admin CRUD, Histórico, Solo `<canvas>` e saída ao Lobby), correções de jogabilidade (passe, troca automática, `Q/Tab`, área do goleiro), auditorias `npm audit --omit=dev` (0 vulns) e `semgrep` (0 findings), atualização `graphify-out/` (517 nós) e release `v1.0.0`. |
+| 2026-12-01 | Agente IA | Planejamento pós-v1.0.0 registrado nas issues SIR-237 a SIR-241, com dependências, arquivos previstos, critérios de aprovação visual e validação do marco proposto v1.1.0. |
