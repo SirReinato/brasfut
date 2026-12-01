@@ -178,7 +178,7 @@ Cada atleta tem atributos base por função. O servidor gera uma semente por par
 
 ### Validação da SIR-262
 
-Os lances da SIR-242 continuam a referência determinística. No giro de 90°, a bola avança 3,00 unidades no tick 7 e muda de eixo no toque do tick 9. Em Chromium a 720p e loopback, as amostras de 60 s mediram p95 de 16,7 ms em Solo, 16,8 ms em LAN e 16,7 ms em espectador. O resultado detalhado fica em `00-anything/04 - plano de jogabilidade 2026-12-01/sir-262/relatorio.md`. Avaliação jogada e medições da etapa em 1080p seguem pendentes.
+Os lances da SIR-242 continuam a referência determinística. No giro de 90°, a bola avança 3,00 unidades no tick 7 e muda de eixo no toque do tick 9. Em Chromium a 720p e loopback, as amostras de 60 s mediram p95 de 16,7 ms em Solo, 16,8 ms em LAN e 16,7 ms em espectador. O resultado detalhado fica em `00-anything/04 - plano de jogabilidade 2026-12-01/sir-262/relatorio.md`. Em 1080p, Solo e LAN ficaram em 16,8 e 16,7 ms. O espectador marcou 33,3 ms com três Canvases ativos e 16,7 ms na repetição com um Canvas ativo. A avaliação jogada segue pendente.
 
 ### Condução por toques
 
@@ -483,4 +483,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-259:** Contenção, dobra e bloqueio de ação de ataque iniciada como pressão. |
 | 2026-12-01 | Agente IA | **SIR-260:** Regulamento opcional com faltas, cartão e expulsão, exibido no Canvas. |
 | 2026-12-01 | Agente IA | **SIR-261:** Perfis dos atletas, condição por partida e setas sincronizadas por snapshot. |
-| 2026-12-01 | Agente IA | **SIR-262:** Regressões determinísticas e medições a 720p em Solo, LAN e espectador. Avaliação jogada pendente. |
+| 2026-12-01 | Agente IA | **SIR-262:** Regressões determinísticas e medições a 720p e 1080p em Solo, LAN e espectador. Avaliação jogada pendente. |
