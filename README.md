@@ -45,3 +45,7 @@ git fetch --tags
 git checkout v1.0.0
 docker compose up -d --build
 ```
+
+## Câmera da partida
+
+A câmera lateral acompanha a posição da bola no gramado. O enquadramento cobre 75% da largura do campo na lateral mais próxima, com uma zona morta que evita deslocamentos a cada toque. As teclas de movimento seguem os eixos da tela quando os times trocam de lado.

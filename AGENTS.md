@@ -221,7 +221,8 @@ brasFut/
     │   ├── History/index.tsx                     # Rankings PvP vs Solo + Jogos Históricos
     │   └── Admin/index.tsx                       # Painel Admin (criar contas, reset senha, ativar/desativar)
     ├── game/                                     # Motor Canvas 2D + Web Audio (ISENTO de styled-components)
-    │   ├── PitchRenderer.ts                      # Renderização 2D com altura z e sombras
+    │   ├── PitchProjection.ts                    # Projeção lateral e câmera móvel de 75%
+    │   ├── PitchRenderer.ts                      # Campo, traves, atletas, bola e sombras em perspectiva
     │   └── SoundEffects.ts                       # Síntese de áudio arcade (Web Audio API)
     ├── shared/                                   # Código puro compartilhado (Client + Server + Vitest)
     │   ├── constants.ts                          # Campo 1200x700, times Azul Escuro e Branco, física
@@ -332,3 +333,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-236 (v1.0.0):** E2E completo em `tests/e2e/rotas.spec.ts` (login, Admin CRUD, Histórico, Solo `<canvas>` e saída ao Lobby), correções de jogabilidade (passe, troca automática, `Q/Tab`, área do goleiro), auditorias `npm audit --omit=dev` (0 vulns) e `semgrep` (0 findings), atualização `graphify-out/` (517 nós) e release `v1.0.0`. |
 | 2026-12-01 | Agente IA | Planejamento pós-v1.0.0 registrado nas issues SIR-237 a SIR-241, com dependências, arquivos previstos, critérios de aprovação visual e validação do marco proposto v1.1.0. |
 | 2026-12-01 | Agente IA | **SIR-237:** Protótipo local das câmeras fixa e móvel, com animação sincronizada e duas capturas. Câmera B aprovada por Renato. |
+| 2026-12-01 | Agente IA | **SIR-238:** Câmera lateral móvel de 75% da largura na lateral próxima, com zona morta, amortecimento e limites. Projeção compartilhada por marcações, traves, atletas, bola e sombras no Canvas. Testes de projeção em 	ests/unit/projection.test.ts. |
