@@ -36,6 +36,15 @@ export const ATHLETE_BRAKING = 4800;
 export const ATHLETE_TURN_RATE = 4200;
 export const ATHLETE_SPRINT_TURN_RATE = 3300;
 
+// Condução no plano do campo. Distâncias em unidades e velocidades em unidades/s.
+export const DRIBBLE_CONTACT_RADIUS = ATHLETE_RADIUS + BALL_RADIUS;
+export const DRIBBLE_LOSS_RADIUS = 52;
+export const DRIBBLE_WALK_STRIDE = 14;
+export const DRIBBLE_SPRINT_STRIDE = 30;
+export const DRIBBLE_WALK_BOOST = 65;
+export const DRIBBLE_SPRINT_BOOST = 170;
+export const DRIBBLE_RETOUCH_SPEED = 12;
+
 export const STAMINA_MAX = 100;
 export const STAMINA_DRAIN_PER_SEC = 28;
 export const STAMINA_REGEN_PER_SEC = 18;

@@ -70,6 +70,7 @@ export interface BallState {
   vy: number;
   vz: number;
   ownerId: string | null;
+  dribble?: { distanceSinceTouch: number };
   lastTouchTeam: TeamSide | null;
 }
 

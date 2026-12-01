@@ -160,6 +160,14 @@ No giro espelhado da SIR-242, o sprint com bola muda de eixo no tick 7. O motor 
 
 ---
 
+### Condução por toques
+
+A SIR-245 integra posição e atrito da bola entre contatos, inclusive enquanto `ownerId` aponta para o condutor. `BallState.dribble` guarda a distância percorrida pelo atleta desde o toque. A cadência é de 14 unidades andando e 30 em sprint, com retomada antecipada se a bola estiver quase parada. O impulso soma 65 ou 170 unidades/s à velocidade do atleta e segue a direção pedida no contato. Cada toque exige que a bola esteja a até 26 unidades. Soltar a direção amortece a bola ao alcance. A bola exposta pode ser tomada sem carrinho ou ficar livre se passar de 52 unidades, mantendo o último time a tocar. Trocas de posse e reposições limpam o estado de condução.
+
+No lance espelhado da SIR-242, a bola viaja 3,00 unidades no tick do giro, contra 34,92 na v1.1.0 e 5,70 na SIR-244. Ela segue a trajetória anterior até o contato no tick 9. Em trinta ticks em linha reta, o afastamento máximo medido foi de 16,92 unidades andando e 36,75 em sprint. O roteiro e as medições ficam em `00-anything/04 - plano de jogabilidade 2026-12-01/`.
+
+---
+
 ## 2. Stack técnica
 
 | Camada | Tecnologia | Observações |
@@ -391,3 +399,4 @@ brasFut/
 | 2026-12-01 | Agente IA | **SIR-242:** Referência da v1.1.0 com seis lances espelhados e teste de input entre ticks. Resultados registrados na seção de jogabilidade e roteiro local em 00-anything. |
 | 2026-12-01 | Agente IA | **SIR-243:** Ações do teclado são emitidas uma vez, enfileiradas com a direção do toque e consumidas em ordem. Cobertura de toques entre ticks, troca de conexão, troca de sala e cancelamento ao perder o foco. |
 | 2026-12-01 | Agente IA | **SIR-244:** Aceleração, frenagem e giro vetorial em oito direções para humano e IA. Comparação do giro de 90° com os mesmos comandos da SIR-242. |
+| 2026-12-01 | Agente IA | **SIR-245:** Condução por contatos espaçados, toques mais longos no sprint, disputa da bola exposta e retomada após parada. Giro de 90°, inversão, paredão e reposição verificados no Vitest. |

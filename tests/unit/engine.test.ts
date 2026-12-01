@@ -233,7 +233,7 @@ describe('Avaliador Determinístico de Jogos Históricos', () => {
     ata.dirY = -1;
     ala.x = 500;
     ala.y = 200;
-    state.ball.ownerId = ata.id;
+    Object.assign(state.ball, { ownerId: ata.id, x: ata.x, y: ata.y });
 
     stepMatch(state, { blue_ATA: { pass: true } }, FIXED_DT);
 
@@ -334,7 +334,7 @@ describe('SIR-244: aceleração e frenagem em oito direções', () => {
     Object.assign(state.athletes.find(({ id }) => id === 'blue_ATA')!, { x: 400, y: 350, vx: 300 });
     Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_N')!, { x: 400, y: 250 });
     Object.assign(state.athletes.find(({ id }) => id === 'blue_ALA_S')!, { x: 500, y: 350 });
-    state.ball.ownerId = 'blue_ATA';
+    Object.assign(state.ball, { ownerId: 'blue_ATA', x: 400, y: 350 });
 
     stepMatch(state, { blue_ATA: { dy: -1, sprint: true, pass: true } }, FIXED_DT);
 
@@ -394,6 +394,110 @@ describe('SIR-244: aceleração e frenagem em oito direções', () => {
   });
 });
 
+describe('SIR-245: condução por toques', () => {
+  function dribble(x = 400, y = 350) {
+    const state = createInitialMatchState('sir-245', 'pvp_1v1', 5);
+    state.phase = 'playing';
+    const owner = state.athletes.find(({ id }) => id === 'blue_ATA')!;
+    Object.assign(owner, { x, y });
+    Object.assign(state.ball, { x, y, ownerId: owner.id, lastTouchTeam: owner.team });
+    const gap = () => Math.hypot(state.ball.x - owner.x, state.ball.y - owner.y);
+    const step = (input: Partial<PlayerInput> = {}) => stepMatch(state, { [owner.id]: input }, FIXED_DT);
+    return { state, owner, gap, step };
+  }
+
+  it('alonga o toque no sprint e permite que um adversário dispute a bola exposta sem carrinho', () => {
+    const walk = dribble();
+    const run = dribble();
+    let walkMax = 0;
+    let runMax = 0;
+    for (let tick = 0; tick < 30; tick++) {
+      walk.step({ dx: 1 });
+      run.step({ dx: 1, sprint: true });
+      walkMax = Math.max(walkMax, walk.gap());
+      runMax = Math.max(runMax, run.gap());
+    }
+    expect(runMax).toBeGreaterThan(walkMax + 8);
+    expect(runMax).toBeGreaterThan(26);
+    expect(run.state.ball.ownerId).toBe(run.owner.id);
+
+    for (let tick = 0; run.gap() <= 28 && tick < 30; tick++) run.step({ dx: 1, sprint: true });
+    expect(run.gap()).toBeGreaterThan(28);
+    const defender = run.state.athletes.find(({ id }) => id === 'white_DEF')!;
+    Object.assign(defender, { x: run.state.ball.x, y: run.state.ball.y });
+    run.step({ dx: 1, sprint: true });
+    expect(run.state.ball.ownerId).toBe(defender.id);
+    expect(run.state.ball.lastTouchTeam).toBe('white');
+
+    if (process.env.BRASFUT_GAMEPLAY_BASELINE === '1') {
+      console.log('SIR-245 ' + JSON.stringify({ walkMax, runMax }));
+    }
+  });
+
+  it('amortece ao parar e volta a conduzir com um toque no alcance', () => {
+    const { state, owner, gap, step } = dribble();
+    for (let tick = 0; tick < 16; tick++) step({ dx: 1 });
+    for (let tick = 0; tick < 10; tick++) step();
+    expect(owner.vx).toBe(0);
+    expect(state.ball.vx).toBe(0);
+    expect(state.ball.ownerId).toBe(owner.id);
+    expect(gap()).toBeLessThan(26);
+    const stopGap = gap();
+    const stoppedX = state.ball.x;
+    step();
+    expect(state.ball.x).toBe(stoppedX);
+    step({ dx: 1 });
+    expect(state.ball.x).toBeGreaterThan(stoppedX);
+
+    if (process.env.BRASFUT_GAMEPLAY_BASELINE === '1') {
+      console.log('SIR-245 ' + JSON.stringify({ stopGap, stoppedX }));
+    }
+  });
+
+  it('deixa o toque longo rolar fora de alcance e permite recuperar a posse', () => {
+    const { state, owner, gap, step } = dribble(400, 240);
+    for (let tick = 0; gap() <= 30 && tick < 30; tick++) step({ dx: 1, sprint: true });
+    expect(gap()).toBeGreaterThan(30);
+    const beforeStop = state.ball.x;
+    for (let tick = 0; state.ball.ownerId !== null && tick < 90; tick++) step();
+    expect(state.ball.x).toBeGreaterThan(beforeStop);
+    expect(state.ball.ownerId).toBeNull();
+    expect(state.ball.lastTouchTeam).toBe('blue');
+    expect(state.ball.dribble).toBeUndefined();
+    for (let tick = 0; state.ball.ownerId !== owner.id && tick < 90; tick++) step({ dx: 1, sprint: true });
+    expect(state.ball.ownerId).toBe(owner.id);
+    expect(gap()).toBeLessThanOrEqual(26);
+  });
+
+  it('mantém a bola contínua ao inverter o sprint', () => {
+    const { state, step } = dribble();
+    for (let tick = 0; tick < 12; tick++) step({ dx: 1, sprint: true });
+    for (let tick = 0; tick < 20; tick++) {
+      const { x, y } = state.ball;
+      step({ dx: -1, sprint: true });
+      expect(Math.hypot(state.ball.x - x, state.ball.y - y)).toBeLessThan(8);
+    }
+  });
+
+  it('respeita o paredão, a linha de fundo e o reinício', () => {
+    const wall = dribble(400, 20);
+    for (let tick = 0; wall.state.ball.vy <= 0 && tick < 30; tick++) wall.step({ dy: -1, sprint: true });
+    expect(wall.state.ball.y).toBeGreaterThanOrEqual(10);
+    expect(wall.state.ball.vy).toBeGreaterThan(0);
+    expect(wall.state.phase).toBe('playing');
+
+    const end = dribble(PITCH_WIDTH - 20, 120);
+    for (let tick = 0; end.state.phase === 'playing' && tick < 60; tick++) end.step({ dx: 1, sprint: true });
+    expect(end.state.phase).toBe('goal_kick');
+    expect(end.state.setPieceTeam).toBe('white');
+    expect(end.state.ball.ownerId).toBeNull();
+    expect(end.state.ball.lastTouchTeam).toBe('blue');
+    expect(end.state.ball.dribble).toBeUndefined();
+    resetPositionsForKickoff(end.state);
+    expect(end.state.ball).toMatchObject({ x: PITCH_WIDTH / 2, ownerId: null, vx: 0, lastTouchTeam: null });
+  });
+});
+
 describe('SIR-242: lances de referência a 60 Hz', () => {
   const cases = ['passe ao pé', 'ala correndo', 'tabela A–B–A', 'giro de 90°', 'disputa', 'lançamento'] as const;
   type Play = typeof cases[number];
@@ -450,7 +554,7 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
       frames.push({
         tick,
         inputs,
-        ball: { ...state.ball },
+        ball: structuredClone(state.ball),
         controlled: state.athletes.find((a) => a.team === 'blue' && a.isControlled)?.id,
         receiver: { x: receiver.x, y: receiver.y },
         velocity: { x: passer.vx, y: passer.vy },
@@ -461,7 +565,7 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
       frame.ball.ownerId !== (i === 0 ? passer.id : frames[i - 1].ball.ownerId)
       || frame.controlled !== (frames[i - 1]?.controlled ?? passer.id)
       || (play !== 'giro de 90°' && Object.keys(frame.inputs).some((id) => frame.inputs[id].pass || frame.inputs[id].lob))
-      || (play === 'giro de 90°' && [1, 6, 7, 8, 14].includes(frame.tick)),
+      || (play === 'giro de 90°' && [1, 6, 7, 8, 9, 14].includes(frame.tick)),
     );
     return { frames, events, firstContactTick, peakZ: Math.max(...frames.map(({ ball }) => ball.z)) };
   }
@@ -478,7 +582,15 @@ describe('SIR-242: lances de referência a 60 Hz', () => {
         const after = result.frames[6];
         expect(Math.abs(after.velocity.x)).toBeGreaterThan(0);
         expect(after.velocity.y).toBeLessThan(0);
-        expect(Math.hypot(after.ball.x - before.ball.x, after.ball.y - before.ball.y)).toBeLessThan(15);
+        expect(Math.hypot(after.ball.x - before.ball.x, after.ball.y - before.ball.y)).toBeLessThan(4);
+        expect(after.ball.vy).toBe(0);
+        expect(result.frames[8].ball.vy).toBeLessThan(0);
+        expect(result.frames[13].ball.ownerId).toBe('blue_ATA');
+        for (let i = 6; i < result.frames.length; i++) {
+          const previous = result.frames[i - 1].ball;
+          const current = result.frames[i].ball;
+          expect(Math.hypot(current.x - previous.x, current.y - previous.y)).toBeLessThan(8);
+        }
       }
 
       const reversed = play === 'disputa' ? replay(play, mirrored, true) : null;

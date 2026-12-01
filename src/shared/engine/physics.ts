@@ -10,6 +10,13 @@ import {
   ATHLETE_TURN_RATE,
   BALL_BOUNCE_Z,
   BALL_RADIUS,
+  DRIBBLE_CONTACT_RADIUS,
+  DRIBBLE_LOSS_RADIUS,
+  DRIBBLE_RETOUCH_SPEED,
+  DRIBBLE_SPRINT_BOOST,
+  DRIBBLE_SPRINT_STRIDE,
+  DRIBBLE_WALK_BOOST,
+  DRIBBLE_WALK_STRIDE,
   GOAL_CELEBRATION_SEC,
   GOAL_HEIGHT_Z,
   GOAL_Y_MAX,
@@ -43,6 +50,7 @@ import type {
   AllowedDuration,
   AthleteRole,
   AthleteState,
+  BallState,
   MatchEngineState,
   MatchMode,
   MatchPhase,
@@ -355,7 +363,7 @@ function handleBallActions(state: MatchEngineState, owner: AthleteState, input: 
     const dir = target
       ? normalize(target.x - owner.x, target.y - owner.y)
       : aim;
-    state.ball.ownerId = null;
+    setBallOwner(state.ball, null);
     state.ball.vx = dir.nx * PASS_SPEED;
     state.ball.vy = dir.ny * PASS_SPEED;
     state.ball.vz = 30;
@@ -366,7 +374,7 @@ function handleBallActions(state: MatchEngineState, owner: AthleteState, input: 
 
   if (input.lob) {
     const { nx, ny } = aim;
-    state.ball.ownerId = null;
+    setBallOwner(state.ball, null);
     state.ball.vx = nx * LOB_SPEED_XY;
     state.ball.vy = ny * LOB_SPEED_XY;
     state.ball.vz = LOB_SPEED_Z;
@@ -378,7 +386,7 @@ function handleBallActions(state: MatchEngineState, owner: AthleteState, input: 
   if (input.shootCharge > 0) {
     const { nx, ny } = aim;
     const speed = SHOT_MIN_SPEED + (SHOT_MAX_SPEED - SHOT_MIN_SPEED) * input.shootCharge;
-    state.ball.ownerId = null;
+    setBallOwner(state.ball, null);
     state.ball.vx = nx * speed;
     state.ball.vy = ny * speed;
     state.ball.vz = Math.max(40, SHOT_MAX_Z * input.shootCharge);
@@ -387,8 +395,51 @@ function handleBallActions(state: MatchEngineState, owner: AthleteState, input: 
   }
 }
 
+function setBallOwner(ball: BallState, ownerId: string | null): void {
+  ball.ownerId = ownerId;
+  delete ball.dribble;
+}
+
+function touchControlledBall(
+  state: MatchEngineState,
+  owner: AthleteState,
+  input: PlayerInput,
+  distanceTravelled: number,
+): void {
+  const { ball } = state;
+  const dribble = ball.dribble ??= { distanceSinceTouch: 0 };
+  dribble.distanceSinceTouch += distanceTravelled;
+  ball.z = 0;
+  ball.vz = 0;
+  if (Math.hypot(ball.x - owner.x, ball.y - owner.y) > DRIBBLE_CONTACT_RADIUS) return;
+
+  if (input.pass || input.lob || input.shootCharge > 0) {
+    handleBallActions(state, owner, input);
+    return;
+  }
+
+  if (input.dx === 0 && input.dy === 0) {
+    ball.vx = 0;
+    ball.vy = 0;
+    dribble.distanceSinceTouch = 0;
+    ball.lastTouchTeam = owner.team;
+    return;
+  }
+
+  const sprinting = input.sprint && owner.stamina > 0;
+  const stride = sprinting ? DRIBBLE_SPRINT_STRIDE : DRIBBLE_WALK_STRIDE;
+  if (Math.hypot(ball.vx, ball.vy) > DRIBBLE_RETOUCH_SPEED && dribble.distanceSinceTouch < stride) return;
+
+  const speed = Math.hypot(owner.vx, owner.vy) + (sprinting ? DRIBBLE_SPRINT_BOOST : DRIBBLE_WALK_BOOST);
+  const direction = normalize(input.dx, input.dy);
+  ball.vx = direction.nx * speed;
+  ball.vy = direction.ny * speed;
+  ball.lastTouchTeam = owner.team;
+  dribble.distanceSinceTouch = 0;
+}
+
 function setupCorner(state: MatchEngineState, attackingTeam: TeamSide, endX: number, top: boolean): void {
-  state.ball.ownerId = null;
+  setBallOwner(state.ball, null);
   state.ball.vx = 0;
   state.ball.vy = 0;
   state.ball.vz = 0;
@@ -409,7 +460,7 @@ function setupCorner(state: MatchEngineState, attackingTeam: TeamSide, endX: num
 }
 
 function setupGoalKick(state: MatchEngineState, defendingTeam: TeamSide, endX: number): void {
-  state.ball.ownerId = null;
+  setBallOwner(state.ball, null);
   state.ball.vx = 0;
   state.ball.vy = 0;
   state.ball.vz = 0;
@@ -463,7 +514,7 @@ function checkBoundaryAndGoals(state: MatchEngineState): void {
 
     state.kickoffTeam = defendingTeam;
     state.phaseTimer = GOAL_CELEBRATION_SEC;
-    ball.ownerId = null;
+    setBallOwner(ball, null);
     ball.vx = 0;
     ball.vy = 0;
     ball.vz = 0;
@@ -579,54 +630,55 @@ export function stepMatch(
       switchControlledAthlete(state.athletes, athlete.team, state.ball.x, state.ball.y);
     }
 
+    const { x, y } = athlete;
     applyAthleteMovement(athlete, input, hasBall, dt, state.attackSideFlipped);
 
     if (hasBall) {
-      state.ball.x = athlete.x + athlete.dirX * (ATHLETE_RADIUS + BALL_RADIUS * 0.6);
-      state.ball.y = athlete.y + athlete.dirY * (ATHLETE_RADIUS + BALL_RADIUS * 0.6);
-      state.ball.z = 0;
-      state.ball.vx = athlete.vx;
-      state.ball.vy = athlete.vy;
-      handleBallActions(state, athlete, input);
+      touchControlledBall(state, athlete, input, Math.hypot(athlete.x - x, athlete.y - y));
     }
   }
 
   // Disputa / tomada de bola e empurrão leve no carrinho
+  const ownerBeforeContact = state.ball.ownerId;
   const pickupLock = kickerLockMap.get(state);
   for (const athlete of state.athletes) {
     if (state.ball.ownerId === athlete.id) continue;
     if (pickupLock && pickupLock.timer > 0 && pickupLock.id === athlete.id) continue;
     const distToBall = Math.hypot(athlete.x - state.ball.x, athlete.y - state.ball.y);
 
-    if (distToBall <= ATHLETE_RADIUS + BALL_RADIUS && state.ball.z <= 28) {
-      if (state.ball.ownerId === null) {
-        state.ball.ownerId = athlete.id;
-        state.ball.lastTouchTeam = athlete.team;
-        if (athlete.role !== 'GK') {
-          setControlledAthlete(state.athletes, athlete.team, athlete.id);
-        }
-      } else if (athlete.tackleTimer > 0) {
-        const currentOwner = state.athletes.find((a) => a.id === state.ball.ownerId);
-        if (currentOwner && currentOwner.team !== athlete.team) {
-          const { nx, ny } = normalize(currentOwner.x - athlete.x, currentOwner.y - athlete.y);
-          currentOwner.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, currentOwner.x + nx * TACKLE_KNOCKBACK * 0.25));
-          currentOwner.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, currentOwner.y + ny * TACKLE_KNOCKBACK * 0.25));
-          state.ball.ownerId = athlete.id;
-          state.ball.lastTouchTeam = athlete.team;
-          if (athlete.role !== 'GK') {
-            setControlledAthlete(state.athletes, athlete.team, athlete.id);
-          }
-        }
+    if (distToBall > DRIBBLE_CONTACT_RADIUS || state.ball.z > 28) continue;
+
+    if (state.ball.ownerId !== null) {
+      const currentOwner = state.athletes.find((a) => a.id === state.ball.ownerId);
+      if (!currentOwner || currentOwner.team === athlete.team) continue;
+      const exposed = state.ball.dribble !== undefined
+        && Math.hypot(currentOwner.x - state.ball.x, currentOwner.y - state.ball.y) > DRIBBLE_CONTACT_RADIUS;
+      if (!exposed && athlete.tackleTimer <= 0) continue;
+      if (athlete.tackleTimer > 0) {
+        const { nx, ny } = normalize(currentOwner.x - athlete.x, currentOwner.y - athlete.y);
+        currentOwner.x = Math.max(ATHLETE_RADIUS, Math.min(PITCH_WIDTH - ATHLETE_RADIUS, currentOwner.x + nx * TACKLE_KNOCKBACK * 0.25));
+        currentOwner.y = Math.max(ATHLETE_RADIUS, Math.min(PITCH_HEIGHT - ATHLETE_RADIUS, currentOwner.y + ny * TACKLE_KNOCKBACK * 0.25));
       }
+    }
+
+    setBallOwner(state.ball, athlete.id);
+    state.ball.vx = 0;
+    state.ball.vy = 0;
+    state.ball.vz = 0;
+    state.ball.lastTouchTeam = athlete.team;
+    if (athlete.role !== 'GK') {
+      setControlledAthlete(state.athletes, athlete.team, athlete.id);
     }
   }
 
-  // Física da bola solta
-  if (state.ball.ownerId === null) {
+  // A bola rola entre toques. Um novo domínio encerra o deslocamento deste tick.
+  if (state.ball.ownerId === ownerBeforeContact) {
     state.ball.x += state.ball.vx * dt;
     state.ball.y += state.ball.vy * dt;
-    state.ball.z += state.ball.vz * dt;
-    state.ball.vz -= GRAVITY_Z * dt;
+    if (state.ball.ownerId === null) {
+      state.ball.z += state.ball.vz * dt;
+      state.ball.vz -= GRAVITY_Z * dt;
+    }
 
     if (state.ball.z <= 0) {
       state.ball.z = 0;
@@ -640,6 +692,12 @@ export function stepMatch(
   }
 
   checkBoundaryAndGoals(state);
+  if (state.ball.dribble) {
+    const owner = state.athletes.find((athlete) => athlete.id === state.ball.ownerId);
+    if (owner && Math.hypot(state.ball.x - owner.x, state.ball.y - owner.y) > DRIBBLE_LOSS_RADIUS) {
+      setBallOwner(state.ball, null);
+    }
+  }
 }
 
 export function toMatchSnapshot(state: MatchEngineState): MatchSnapshot {

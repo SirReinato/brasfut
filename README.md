@@ -40,6 +40,8 @@ Toques rápidos em passe, troca, lançamento e carrinho são registrados na pres
 
 O atleta reage no primeiro passo e acelera até a velocidade de corrida. Frear e inverter em sprint exigem espaço. Uma direção pressionada junto ao passe, chute ou lançamento orienta a ação imediatamente durante o giro.
 
+Andando, o atleta mantém a bola perto com toques curtos. Em sprint, adianta a bola, o que dá ao adversário a chance de interceptar sem carrinho. Solte a direção para amortecer a bola se ela estiver ao alcance. Se o toque já a levou adiante, alcance-a para recuperar a posse.
+
 ## Deploy em `10.90.1.19:3055`
 
 O servidor `10.90.1.19` executa o projeto exclusivamente via Docker Compose (`COOKIE_SECURE=false` no `.env` para HTTP LAN):
